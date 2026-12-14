@@ -152,6 +152,14 @@ Idols · Runes · Expedition · **Verisium** (รวม Alloy) · **Omens** · *
 
 > ของในหมวดพวกนี้ ถ้า OCR อ่านชื่อออก = เช็คราคาได้
 
+### เช็คราคาทีละชิ้นด้วย Ctrl+C
+
+ชี้เมาส์ที่ไอเทมในเกมแล้วกด **Ctrl+C** (ฟีเจอร์คัดลอกข้อความไอเทมของเกมเอง) — ราคาโผล่เป็น
+popup ข้างเมาส์ ~10 วินาที. แม่นกว่าการสแกน F9 เพราะได้ rarity / base / จำนวนกอง / เลเวลเจม
+แบบเป๊ะ ไม่ต้องพึ่ง OCR: currency (คูณจำนวนในกอง), unique (ปักตาม base จริง; ยังไม่ identify =
+ช่วงราคา unique บน base นั้น), precursor tablet (ตาม rarity จริง), uncut gem (ตามเลเวล).
+โปรแกรมแค่ **อ่าน** clipboard ไม่กดปุ่มแทน — ปิดได้ในหน้าตั้งค่า (F8)
+
 ### Unique และ Tablet
 
 **Unique:** Weapons · Armours · Accessories · Jewels · Flasks · Charms · Unique Tablets

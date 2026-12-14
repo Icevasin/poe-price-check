@@ -44,7 +44,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     win.resizable(False, False)
     f = _fonts()
 
-    txt = tk.Text(win, width=50, height=28, wrap="word", font=f["base"],
+    txt = tk.Text(win, width=50, height=34, wrap="word", font=f["base"],
                   bg="#ffffff", fg=_FG, padx=20, pady=16, relief="flat",
                   cursor="arrow", spacing2=2)
     txt.tag_configure("h", font=f["head"], foreground="#10508c", spacing1=12, spacing3=6)
@@ -60,6 +60,11 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("3. ในเกม เปิดหน้าต่างของ / ค่าเงิน / รางวัล")
     add("4. กด F9 → ราคาจะโผล่ข้างของแต่ละชิ้น (กดอีกครั้ง = ซ่อน)")
 
+    add("เช็คราคาทีละชิ้น (Ctrl+C)", "h")
+    add("ชี้เมาส์ที่ไอเทมในเกม แล้วกด Ctrl+C (ฟีเจอร์คัดลอกของเกมเอง)")
+    add("→ ราคาโผล่ข้างเมาส์ ~10 วินาที — แม่นกว่า F9 เพราะรู้ base / rarity / จำนวนกองแน่นอน")
+    add("ใช้ได้กับ currency, unique, tablet, uncut gem")
+
     add("ปุ่มลัด", "h")
     add("F9     แสดง / ซ่อนราคา")
     add("F6     สลับหน่วยเงิน (divine / exalted / chaos)")
@@ -74,7 +79,8 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("ราคาไม่ขึ้น? เช็คนี่", "h")
     add("•  เกมต้องเป็น Windowed / Borderless")
     add("•  ถ้าขึ้น “ดึงราคาไม่ได้” → กด “ดึงราคาใหม่ตอนนี้”")
-    add("•  ของบางชนิด (unique / เจมตัด) ยังไม่รองรับ")
+    add("•  ราคามี ~ นำหน้า = ราคาประมาณ (เช่น unique ที่ไม่รู้ base) — ใช้ Ctrl+C จะแม่นกว่า")
+    add("•  ของ rare ทั่วไป / เจมตัด ยังไม่รองรับ")
 
     txt.configure(state="disabled")
     txt.pack(fill="both", expand=True)
@@ -157,8 +163,17 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     ttk.Scale(frm, from_=60, to=255, variable=alpha_var, orient="horizontal",
               length=210).grid(row=7, column=1, **pad)
 
+    # โหมด Ctrl+C + ราคาราย mod ของ tablet (Trade API ของ GGG — ปิดไว้ก่อน)
+    clip_var = tk.BooleanVar(value=config.clipboard_watch)
+    ttk.Checkbutton(frm, text="กด Ctrl+C บนไอเทมในเกม = โชว์ราคาข้างเมาส์", variable=clip_var
+                    ).grid(row=8, column=0, columnspan=2, sticky="w", padx=10, pady=(8, 2))
+    trade_var = tk.BooleanVar(value=config.trade_lookup)
+    ttk.Checkbutton(frm, text="ราคาราย mod ของ Tablet (ถาม Trade ของ pathofexile.com)",
+                    variable=trade_var).grid(row=9, column=0, columnspan=2, sticky="w",
+                                             padx=10, pady=(2, 4))
+
     msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground="#c0392b")
-    msg.grid(row=8, column=0, columnspan=2, sticky="w", padx=10)
+    msg.grid(row=10, column=0, columnspan=2, sticky="w", padx=10)
 
     def save() -> None:
         if "F8" in (toggle_var.get(), currkey_var.get()):
@@ -174,34 +189,37 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             "toggle_key": toggle_var.get(),
             "currency_key": currkey_var.get(),
             "window_alpha": int(alpha_var.get()),
+            "clipboard_watch": bool(clip_var.get()),
+            "trade_lookup": bool(trade_var.get()),
         }
         win.destroy()
         on_save(result)
 
     btns = ttk.Frame(frm)
-    btns.grid(row=9, column=0, columnspan=2, pady=(18, 0))
+    btns.grid(row=11, column=0, columnspan=2, pady=(18, 0))
     ttk.Button(btns, text="บันทึก (Save)", command=save).grid(row=0, column=0, padx=10)
     ttk.Button(btns, text="ยกเลิก (Cancel)", command=win.destroy).grid(row=0, column=1, padx=10)
 
     if on_quit is not None:
-        ttk.Separator(frm, orient="horizontal").grid(row=10, column=0, columnspan=2, sticky="ew", pady=(16, 6))
+        ttk.Separator(frm, orient="horizontal").grid(row=12, column=0, columnspan=2, sticky="ew", pady=(16, 6))
 
         def quit_app() -> None:
             win.destroy()
             on_quit()
 
-        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=11, column=0, columnspan=2, pady=(2, 0))
+        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=13, column=0, columnspan=2, pady=(2, 0))
         ttk.Label(frm, text="(หรือกด Ctrl+Alt+Q ได้ทุกเมื่อ)", style="Dim.TLabel").grid(
-            row=12, column=0, columnspan=2)
+            row=14, column=0, columnspan=2)
 
-    ttk.Separator(frm, orient="horizontal").grid(row=13, column=0, columnspan=2, sticky="ew", pady=(14, 8))
+    ttk.Separator(frm, orient="horizontal").grid(row=15, column=0, columnspan=2, sticky="ew", pady=(14, 8))
     support = ttk.Label(frm, text="❤  สนับสนุนผู้พัฒนา — สมัครสมาชิกช่อง Nokranger (YouTube)",
                         foreground="#cc0000", cursor="hand2", style="Lbl.TLabel")
-    support.grid(row=14, column=0, columnspan=2)
+    support.grid(row=16, column=0, columnspan=2)
     support.bind("<Button-1>", lambda _e: webbrowser.open(SUPPORT_URL))
 
-    ttk.Label(frm, text="ข้อมูลราคาจาก poe.ninja", style="Dim.TLabel").grid(
-        row=15, column=0, columnspan=2, pady=(6, 0))
+    ttk.Label(frm, text="ข้อมูลราคาจาก poe.ninja (+ pathofexile.com ถ้าเปิดราคาราย mod)",
+              style="Dim.TLabel").grid(
+        row=17, column=0, columnspan=2, pady=(6, 0))
 
     win.transient(parent)
     win.grab_set()

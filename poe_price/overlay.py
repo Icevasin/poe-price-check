@@ -233,6 +233,66 @@ class Overlay:
                           fill=_rating_color(r.rating), font=_FONT, tags="rumour")
             cy += _PANEL_ROW_H
 
+    def draw_quote_panel(self, title: str, price: str, unit: str | None, notes: list[str],
+                         mods: list[tuple[str, str]], x: float, y: float,
+                         price_color: str = "#ffd56b") -> None:
+        """popup ราคาของไอเทมที่กด Ctrl+C (วางข้างเมาส์). วาดทับของเดิมโดยไม่ล้าง canvas
+        (ใช้ tag "quote" แยก — ลบเฉพาะ popup ได้ด้วย clear_quote()).
+
+        title = ชื่อไอเทม, price = ข้อความราคา ("" = ไม่มีราคา), notes = หมายเหตุ,
+        mods = [(ข้อความ mod, ราคา)] สำหรับราคาราย mod (tablet)."""
+        self.clear_quote()
+        c = self.canvas
+        sw = self.root.winfo_screenwidth()
+        sh = self.root.winfo_screenheight()
+        tag = "quote"
+        cx, cy = _PANEL_PAD, _PANEL_PAD  # วาดที่ (0,0) ก่อน วัดขนาด แล้วค่อยย้ายเข้าจอ
+        c.create_text(cx, cy, text=title, anchor="nw", fill="#ececec",
+                      font=_PANEL_HEAD_FONT, tags=tag)
+        cy += _PANEL_ROW_H
+        if price:
+            icon = self._icons.get(unit) if unit else None
+            text_x = cx
+            if icon is not None:
+                c.create_image(cx, cy + 10, image=icon, anchor="w", tags=tag)
+                text_x = cx + icon.width() + 5
+            label = price if icon is not None or not unit else f"{price} {unit}"
+            c.create_text(text_x, cy + 10, text=label, anchor="w", fill=price_color,
+                          font=_FONT, tags=tag)
+            cy += _PANEL_ROW_H + 4
+        for note in notes:
+            c.create_text(cx, cy, text=note, anchor="nw", fill="#a9a9a9",
+                          font=_PANEL_FONT, tags=tag)
+            cy += _PANEL_ROW_H
+        if mods:
+            # วาดข้อความ mod ก่อน วัดความกว้างจริง แล้วค่อยวางคอลัมน์ราคาให้ตรงกัน
+            rows_y = []
+            right = cx
+            for mod, _ in mods:
+                item = c.create_text(cx, cy, text=mod, anchor="nw", fill="#8888ff",
+                                     font=_PANEL_FONT, tags=tag)
+                box = c.bbox(item)
+                right = max(right, box[2] if box else cx)
+                rows_y.append(cy)
+                cy += _PANEL_ROW_H
+            for (_, mod_price), row_y in zip(mods, rows_y):
+                c.create_text(right + 16, row_y, text=mod_price, anchor="nw", fill="#ffd56b",
+                              font=_PANEL_FONT, tags=tag)
+        bbox = c.bbox(tag)
+        if not bbox:
+            return
+        w = bbox[2] + _PANEL_PAD
+        h = bbox[3] + _PANEL_PAD
+        bg = c.create_rectangle(0, 0, w, h, fill=_PANEL_BG, outline="#3a3a3a", tags=tag)
+        c.tag_lower(bg, tag)
+        # ย้ายไปข้างเมาส์ + กันล้นจอ (ล้นขวา -> ไปซ้ายของเมาส์, ล้นล่าง -> ดันขึ้น)
+        px = x + 24 if x + 24 + w < sw - 8 else x - 24 - w
+        py = max(8, min(y + 24, sh - h - 8))
+        c.move(tag, max(8, px), py)
+
+    def clear_quote(self) -> None:
+        self.canvas.delete("quote")
+
     def clear(self) -> None:
         self.canvas.delete("all")
 

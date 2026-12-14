@@ -5,11 +5,12 @@
   - HotkeyListener   : F5 toggle แสดง/ซ่อนราคา, F4 ล็อกพื้นที่, F6 สลับหน่วยเงิน, Ctrl+Alt+Q ออก
   - one-shot scan    : กด F5 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
+  - Ctrl+C mode      : ผู้เล่นกด Ctrl+C บนไอเทม (ฟีเจอร์ของเกม) -> อ่าน clipboard -> popup ราคาข้างเมาส์
 
 threading: Tk อยู่ main thread เท่านั้น. hotkey/worker thread สื่อสารกลับ Tk
 ผ่าน queue ที่ Tk คอยอ่านด้วย root.after — กัน race และไม่แตะ Tk ข้าม thread.
 
-ความปลอดภัย: โปรแกรมแค่จับ "ภาพหน้าจอ" + คุยกับ poe.ninja ผ่าน HTTPS เท่านั้น
+ความปลอดภัย: โปรแกรมแค่จับ "ภาพหน้าจอ" + อ่าน clipboard + คุยกับ poe.ninja ผ่าน HTTPS เท่านั้น
 ไม่อ่าน/เขียนหน่วยความจำเกม ไม่ยิงคีย์/คลิกเข้าเกม ไม่ดักแพ็กเก็ต. ดู SECURITY.md
 """
 
@@ -54,6 +55,10 @@ class App:
         self._busy = False          # กำลังสแกนอยู่ (กันกดซ้อน)
         self._last_rows = None       # ผลสแกนล่าสุด (re-render ตอนสลับหน่วยเงินโดยไม่ต้องสแกนใหม่)
         self._leagues: list[str] | None = None  # รายชื่อลีกจาก poe.ninja (None = ยังดึงไม่ได้ -> ใช้ fallback)
+        # โหมด Ctrl+C: เลข sequence ของ clipboard ล่าสุดที่เห็น + popup ที่โชว์อยู่
+        self._clip_seq: int | None = None
+        self._quote = None              # (Quote, (x, y)) ที่โชว์อยู่ — วาดใหม่ตอนสลับหน่วยเงิน
+        self._quote_hide = None         # id ของ root.after ที่จะซ่อน popup
 
     # ---- lifecycle ---------------------------------------------------------
 
@@ -64,6 +69,7 @@ class App:
         self._status(f"กำลังดึงราคาครั้งแรก ({self.config.league})… รอสักครู่")
         self.overlay.root.after(50, self._poll)
         self.overlay.root.after(150, lambda: threading.Thread(target=self._initial_fetch, daemon=True).start())
+        self.overlay.root.after(300, self._poll_clipboard)
         self.overlay.root.mainloop()
 
     def _initial_fetch(self) -> None:
@@ -198,7 +204,74 @@ class App:
         self.config.save()
         if self._showing and self._last_rows is not None:
             self._render_rows()  # วาดใหม่จากผลเดิม ไม่ต้องสแกนใหม่
+        if self._quote is not None:
+            self._draw_quote()
         self._status(f"หน่วยเงิน: {self.config.currency} — {self.config.currency_key} สลับ")
+
+    # ---- โหมด Ctrl+C (อ่าน clipboard) ---------------------------------------
+
+    _QUOTE_SECONDS = 10  # popup ราคาค้างกี่วินาที
+
+    def _poll_clipboard(self) -> None:
+        """(Tk thread) เช็คว่า clipboard เปลี่ยนไหม ทุก 250ms — เช็คแค่เลข sequence (ถูกมาก)
+        อ่านข้อความจริงเฉพาะตอนเปลี่ยน. ครั้งแรกแค่จำเลขไว้ (ไม่ตีราคาของที่ค้างใน clipboard)."""
+        try:
+            from .clipboard import clipboard_sequence
+
+            seq = clipboard_sequence()
+            if self._clip_seq is not None and seq != self._clip_seq and self.config.clipboard_watch:
+                self._on_clipboard_change()
+            self._clip_seq = seq
+        except Exception as exc:  # อย่าให้ loop นี้ตาย
+            print(f"[App] clipboard: {exc}")
+        if self._running:
+            self.overlay.root.after(250, self._poll_clipboard)
+
+    def _on_clipboard_change(self) -> None:
+        from tkinter import TclError
+
+        from .clipboard import cursor_pos
+        from .item_text import looks_like_item, parse_item_text
+        from .quote import quote_item
+
+        try:
+            text = self.overlay.root.clipboard_get()
+        except TclError:
+            return  # clipboard ไม่ใช่ข้อความ (รูป/ไฟล์) — ไม่สนใจ
+        if not looks_like_item(text):
+            return  # ไม่ใช่ไอเทมจากเกม — ไม่เก็บ ไม่ log เนื้อหา
+        item = parse_item_text(text)
+        if item is None:
+            return
+        quote = quote_item(self.repo.snapshot, item)
+        self._quote = (quote, cursor_pos())
+        self._draw_quote()
+
+    def _draw_quote(self) -> None:
+        from .scan import format_price
+
+        quote, (x, y) = self._quote
+        unit = self.config.currency
+        price = format_price(quote.result, unit, quote.quantity) if quote.priced else ""
+        color = "#e8d9a8" if (quote.result.approx or quote.result.high) else "#ffd56b"
+        mods = [(m.text, self._mod_price_text(m)) for m in quote.mods]
+        self.overlay.draw_quote_panel(quote.title, price, unit if price else None,
+                                      list(quote.notes), mods, x, y, price_color=color)
+        if self._quote_hide is not None:
+            self.overlay.root.after_cancel(self._quote_hide)
+        self._quote_hide = self.overlay.root.after(self._QUOTE_SECONDS * 1000, self._hide_quote)
+
+    def _mod_price_text(self, mod) -> str:
+        if mod.note:
+            return mod.note
+        if mod.divine is None:
+            return "…"
+        return f"{mod.divine:.3g} div"
+
+    def _hide_quote(self) -> None:
+        self._quote_hide = None
+        self._quote = None
+        self.overlay.clear_quote()
 
     # ---- settings ----------------------------------------------------------
 
@@ -220,6 +293,8 @@ class App:
         c.toggle_key = new["toggle_key"]
         c.currency_key = new["currency_key"]
         c.window_alpha = new["window_alpha"]
+        c.clipboard_watch = new.get("clipboard_watch", c.clipboard_watch)
+        c.trade_lookup = new.get("trade_lookup", c.trade_lookup)
         c.save()
 
         self.overlay.set_alpha(c.window_alpha)
