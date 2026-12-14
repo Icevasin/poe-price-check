@@ -2,8 +2,9 @@
 
 ผูกทุกชิ้นเข้าด้วยกัน:
   - PriceRepository  : ดึง/รีเฟรชราคาเบื้องหลัง
-  - HotkeyListener   : F5 toggle แสดง/ซ่อนราคา, F4 ล็อกพื้นที่, F6 สลับหน่วยเงิน, Ctrl+Alt+Q ออก
-  - one-shot scan    : กด F5 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
+  - HotkeyListener   : F9 แสดง/ซ่อนราคา, F6 สลับหน่วยเงิน (สองปุ่มนี้เปลี่ยนได้ใน Settings),
+                       F8 เปิดหน้าตั้งค่า, Ctrl+Alt+Q ออก
+  - one-shot scan    : กด F9 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
   - Ctrl+C mode      : ผู้เล่นกด Ctrl+C บนไอเทม (ฟีเจอร์ของเกม) -> อ่าน clipboard -> popup ราคาข้างเมาส์
 
@@ -75,7 +76,7 @@ class App:
         self.overlay.root.mainloop()
 
     def _initial_fetch(self) -> None:
-        """ดึงราคาครั้งแรก + ตั้ง auto-refresh ทุก 30 นาที. รายงานผลจริงผ่าน status."""
+        """ดึงราคาครั้งแรก + ตั้ง auto-refresh (ตามรอบ cache ของ poe.ninja). รายงานผลจริงผ่าน status."""
         # ดึงรายชื่อลีก "ก่อน" ราคา — ถ้าลีกใน config ปิดไปแล้ว จะได้ย้ายลีกก่อนดึงราคาลีกเก่าทิ้งเปล่า ๆ
         c = self.config
         migrated = self._fetch_leagues_and_migrate(c.league)
@@ -288,6 +289,7 @@ class App:
             print(f"[App] trade lookup: {exc}")
 
     def _draw_quote(self) -> None:
+        from .quote import market_line
         from .scan import format_price
 
         quote, (x, y) = self._quote
@@ -295,8 +297,10 @@ class App:
         price = format_price(quote.result, unit, quote.quantity) if quote.priced else ""
         color = "#e8d9a8" if (quote.result.approx or quote.result.high) else "#ffd56b"
         mods = [(m.text, self._mod_price_text(m)) for m in quote.mods]
+        market = market_line(quote.result) if quote.priced else None
         self.overlay.draw_quote_panel(quote.title, price, unit if price else None,
-                                      list(quote.notes), mods, x, y, price_color=color)
+                                      list(quote.notes), mods, x, y, price_color=color,
+                                      market=market)
         if self._quote_hide is not None:
             self.overlay.root.after_cancel(self._quote_hide)
         # ยังรอราคาราย mod อยู่ -> ค้างนานขึ้น (trade อาจต้องรอ rate limit)
@@ -374,7 +378,7 @@ class App:
             self._refresh_now()
 
     def _refresh_now(self) -> None:
-        """ดึงราคาใหม่จาก poe.ninja ทันที (ไม่ต้องรอรอบ 30 นาที). เรียกจากปุ่มใน Settings."""
+        """ดึงราคาใหม่จาก poe.ninja ทันที (ไม่ต้องรอรอบ auto-refresh). เรียกจากปุ่มใน Settings."""
         self._status(f"กำลังดึงราคาลีก {self.config.league} ใหม่…")
         threading.Thread(target=self._refetch, daemon=True).start()
 

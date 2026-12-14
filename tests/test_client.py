@@ -7,7 +7,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from poe_price.client import parse_league_index, parse_leagues, parse_response, pick_migration
+from poe_price.client import (parse_league_index, parse_leagues, parse_response,
+                              pick_migration, sparkline_change)
 
 # จำลองรูปร่าง response ของ poe.ninja PoE2 exchange/current/overview
 # ลีกนี้ primary = divine, มี rate exalted ต่อ 1 divine.
@@ -178,3 +179,40 @@ class TestPickMigration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMarketData(unittest.TestCase):
+    """แนวโน้ม 7 วัน (sparkline) + วอลุ่ม จาก exchange overview."""
+
+    def _parse(self, line_extra: dict):
+        raw = json.dumps({
+            "items": [{"id": "a1", "name": "Divine Orb"}],
+            "lines": [{"id": "a1", "primaryValue": 1.0, **line_extra}],
+            "core": {"primary": "divine", "rates": {"exalted": 200.0}},
+        })
+        return parse_response(raw)["divine orb"]
+
+    def test_change_and_volume(self):
+        entry = self._parse({"sparkline": {"totalChange": 52.3, "data": [0, 10, 30, 52.3]},
+                             "volumePrimaryValue": 473.5})
+        self.assertAlmostEqual(entry.change_pct, 52.3)
+        self.assertEqual(entry.change_days, 3)
+        self.assertAlmostEqual(entry.volume_divine, 473.5)
+
+    def test_missing_market_data(self):
+        entry = self._parse({})
+        self.assertIsNone(entry.change_pct)
+        self.assertIsNone(entry.volume_divine)
+
+    def test_sparkline_needs_two_points(self):
+        self.assertEqual(sparkline_change({"totalChange": 5, "data": [None, 0]}), (None, 0))
+        self.assertEqual(sparkline_change({"totalChange": 5, "data": [None, 0, 5]}), (5.0, 1))
+        self.assertEqual(sparkline_change(None), (None, 0))
+
+    def test_volume_converted_to_divine(self):
+        raw = json.dumps({
+            "items": [{"id": "b1", "name": "Divine Orb"}],
+            "lines": [{"id": "b1", "primaryValue": 200.0, "volumePrimaryValue": 1000.0}],
+            "core": {"primary": "exalted", "rates": {"divine": 0.005}},
+        })
+        self.assertAlmostEqual(parse_response(raw)["divine orb"].volume_divine, 5.0)

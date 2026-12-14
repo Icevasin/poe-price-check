@@ -61,10 +61,14 @@ def main(argv: list[str] | None = None) -> int:
         if not entry.has_market_data:
             print(f'"{args.search}": รู้จักไอเทม แต่ยังไม่มีข้อมูลซื้อขาย{how}')
             return 0
+        from .quote import market_line
         from .scan import format_price
 
         print(f'"{args.search}":  {format_price(result, "divine")} divine  '
               f'({format_price(result, "exalted")} exalted){how}')
+        market = market_line(result)
+        if market:
+            print(f"  {market}")
         return 0
 
     priced = [(k, e) for k, e in snapshot.prices.items() if e.has_market_data]

@@ -13,6 +13,7 @@ from poe_price.matcher import pick_unique_variant, resolve
 from poe_price.models import PriceEntry, PriceSnapshot
 from poe_price.ocr.base import OcrLine, OcrResult, OcrWord
 from poe_price.repository import PriceRepository, build_item_index, keys_by_len
+from poe_price.quote import market_line
 from poe_price.scan import format_price, scan_lines
 
 _CORE = {"primary": "divine", "rates": {"exalted": 100.0, "chaos": 20.0}}
@@ -242,3 +243,37 @@ class TestFormatPrice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMarketLine(unittest.TestCase):
+    """บรรทัดแนวโน้ม/จำนวนลงขายใต้ราคาใน popup."""
+
+    def test_item_sparkline_and_listings(self):
+        raw = json.dumps({"core": _CORE, "lines": [
+            {**_line("Temporalis", "Silk Robe", 450.0, 8),
+             "sparkLine": {"totalChange": 52.4, "data": [0, 20, 52.4]}},
+        ]})
+        item = parse_item_response(raw, "UniqueArmours")[0]
+        self.assertAlmostEqual(item.entry.change_pct, 52.4)
+        uniques, _ = build_item_index([("UniqueArmours", [item])])
+        snap = PriceSnapshot(prices={}, keys_by_length={}, fetched_at=0.0, uniques=uniques,
+                             unique_keys_by_length=keys_by_len(uniques))
+        self.assertEqual(market_line(resolve(snap, "Temporalis")), "▲52% ใน 2 วัน · ลงขาย 8")
+
+    def test_currency_volume_and_drop(self):
+        entry = PriceEntry(1.0, 100.0, change_pct=-12.6, change_days=7, volume_divine=27349.2)
+        snap = PriceSnapshot(prices={"divine orb": entry},
+                             keys_by_length=keys_by_len({"divine orb": entry}), fetched_at=0.0)
+        self.assertEqual(market_line(resolve(snap, "Divine Orb")), "▼13% ใน 7 วัน · วอลุ่ม 27,349 div")
+
+    def test_flat_change(self):
+        entry = PriceEntry(1.0, 100.0, change_pct=0.2, change_days=3)
+        snap = PriceSnapshot(prices={"divine orb": entry},
+                             keys_by_length=keys_by_len({"divine orb": entry}), fetched_at=0.0)
+        self.assertEqual(market_line(resolve(snap, "Divine Orb")), "■0% ใน 3 วัน")
+
+    def test_no_data_and_ranges(self):
+        snap = _snapshot()
+        self.assertIsNone(market_line(resolve(snap, "Delirium Tablet")))  # ช่วงราคา -> ไม่โชว์
+        self.assertEqual(market_line(resolve(snap, "Temporalis")), "ลงขาย 8")
+        self.assertIsNone(market_line(resolve(snap, "Divine Orb")))  # ไม่มีข้อมูลตลาด

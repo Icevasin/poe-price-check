@@ -18,12 +18,20 @@ class PriceEntry:
 
     has_market_data = False หมายถึงไอเทมนี้ poe.ninja รู้จัก แต่ยังไม่มีข้อมูล
     การซื้อขาย — overlay จะได้โชว์ว่า "ไม่มีข้อมูล" แทนที่จะมองไม่เห็นไอเทม.
+
+    ข้อมูลตลาด (จาก sparkline ของ poe.ninja; None = ไม่มีข้อมูล):
+    - change_pct:    ราคาเปลี่ยนไปกี่ % ในช่วง change_days วันที่มีข้อมูล (สูงสุด 7 วัน)
+    - change_days:   จำนวนวันที่ change_pct ครอบคลุม (ของใหม่/ลีกเพิ่งเปิดอาจน้อยกว่า 7)
+    - volume_divine: ปริมาณซื้อขาย (เฉพาะ currency/exchange) คิดเป็น divine
     """
 
     divine_value: float
     exalted_value: float
     chaos_value: float = 0.0
     has_market_data: bool = True
+    change_pct: float | None = None
+    change_days: int = 0
+    volume_divine: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

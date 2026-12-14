@@ -1,7 +1,7 @@
 """poe_price — PoE2 price helper core.
 
 ดึงราคา currency / uncut gems จาก poe.ninja (PoE2) มาเก็บไว้ในหน่วยความจำ
-พร้อม cache + auto-refresh ทุก 30 นาที. ออกแบบให้เป็น data core ที่ทดสอบแยกได้
+พร้อม cache + auto-refresh ตามรอบ cache ของ poe.ninja. ออกแบบให้เป็น data core ที่ทดสอบแยกได้
 โดยไม่ผูกกับ GUI/overlay (จะมาต่อยอดทีหลัง).
 
 ไม่มี dependency ภายนอก — ใช้ standard library ของ Python ล้วน.

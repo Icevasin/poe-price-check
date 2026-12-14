@@ -235,12 +235,13 @@ class Overlay:
 
     def draw_quote_panel(self, title: str, price: str, unit: str | None, notes: list[str],
                          mods: list[tuple[str, str]], x: float, y: float,
-                         price_color: str = "#ffd56b") -> None:
+                         price_color: str = "#ffd56b", market: str | None = None) -> None:
         """popup ราคาของไอเทมที่กด Ctrl+C (วางข้างเมาส์). วาดทับของเดิมโดยไม่ล้าง canvas
         (ใช้ tag "quote" แยก — ลบเฉพาะ popup ได้ด้วย clear_quote()).
 
         title = ชื่อไอเทม, price = ข้อความราคา ("" = ไม่มีราคา), notes = หมายเหตุ,
-        mods = [(ข้อความ mod, ราคา)] สำหรับราคาราย mod (tablet)."""
+        mods = [(ข้อความ mod, ราคา)] สำหรับราคาราย mod (tablet),
+        market = บรรทัดแนวโน้ม/จำนวนลงขายใต้ราคา (▲ เขียว, ▼ แดง)."""
         self.clear_quote()
         c = self.canvas
         sw = self.root.winfo_screenwidth()
@@ -260,6 +261,12 @@ class Overlay:
             c.create_text(text_x, cy + 10, text=label, anchor="w", fill=price_color,
                           font=_FONT, tags=tag)
             cy += _PANEL_ROW_H + 4
+        if market:
+            fill = ("#7fd17f" if market.startswith("▲")
+                    else "#e07a7a" if market.startswith("▼") else "#a9a9a9")
+            c.create_text(cx, cy, text=market, anchor="nw", fill=fill,
+                          font=_PANEL_FONT, tags=tag)
+            cy += _PANEL_ROW_H
         for note in notes:
             c.create_text(cx, cy, text=note, anchor="nw", fill="#a9a9a9",
                           font=_PANEL_FONT, tags=tag)

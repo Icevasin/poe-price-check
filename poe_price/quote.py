@@ -60,6 +60,24 @@ class Quote:
         return self.result.matched()
 
 
+def market_line(result: MatchResult) -> str | None:
+    """บรรทัดข้อมูลตลาดใต้ราคา เช่น "▲52% ใน 7 วัน · ลงขาย 473" (ไม่มีข้อมูลเลย -> None).
+    ช่วงราคา (tablet ไม่รู้ rarity / unique ไม่ identify) ไม่โชว์ — ไม่รู้ว่าเป็นตัวไหน."""
+    entry = result.entry
+    if entry is None or result.high is not None:
+        return None
+    parts: list[str] = []
+    if entry.change_pct is not None:
+        pct = entry.change_pct
+        arrow = "▲" if pct >= 0.5 else "▼" if pct <= -0.5 else "■"
+        parts.append(f"{arrow}{abs(pct):.0f}% ใน {entry.change_days} วัน")
+    if result.item is not None:
+        parts.append(f"ลงขาย {result.item.listings}")
+    elif entry.volume_divine is not None:
+        parts.append(f"วอลุ่ม {entry.volume_divine:,.0f} div")
+    return " · ".join(parts) or None
+
+
 def _unique_on_base(snapshot: PriceSnapshot, base: str) -> MatchResult:
     """unique ที่ยังไม่ identify: เห็นแค่ base -> ช่วงราคาของ unique ทุกตัวที่ใช้ base นี้."""
     key = normalize(base)

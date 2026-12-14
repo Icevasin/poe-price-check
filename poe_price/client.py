@@ -13,9 +13,12 @@ dict ของ {key -> PriceEntry}. ใช้ urllib จาก standard library 
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from dataclasses import dataclass
 
 from .models import ItemPrice, PriceEntry
 from .normalizer import normalize
@@ -77,20 +80,69 @@ def build_request(league: str, exchange_type: str) -> urllib.request.Request:
     return urllib.request.Request(url, headers=headers)
 
 
-def _read(req: urllib.request.Request, what: str, timeout: float) -> str:
+@dataclass(frozen=True, slots=True)
+class Fetched:
+    """ผลดึง 1 หมวด + ข้อมูล cache จาก header ของ poe.ninja.
+
+    - data:      ข้อมูลที่ parse แล้ว; None = ตอบ 304 (ไม่เปลี่ยนจาก etag ที่ส่งไป -> ใช้ของเดิม)
+    - etag:      ส่งกลับไปใน If-None-Match รอบหน้า (ข้อมูลไม่เปลี่ยน = ได้ 304 เบามาก)
+    - fresh_for: อีกกี่วินาที cache ของ poe.ninja จะหมดอายุ (max-age - Age); None = ไม่บอก
+                 (เช่น item overview ที่เป็น no-cache) — ดึงก่อนหมดอายุก็ได้ข้อมูลชุดเดิม
+    """
+
+    data: object | None
+    etag: str | None = None
+    fresh_for: float | None = None
+
+
+_MAX_AGE = re.compile(r"max-age=(\d+)")
+
+
+def cache_freshness(headers) -> float | None:
+    """จาก Cache-Control: max-age + Age -> วินาทีที่ข้อมูลใน cache ยังสด. ไม่มี max-age -> None."""
+    m = _MAX_AGE.search(headers.get("Cache-Control") or "")
+    if not m:
+        return None
+    try:
+        age = float(headers.get("Age") or 0)
+    except ValueError:
+        age = 0.0
+    return max(0.0, int(m.group(1)) - age)
+
+
+def _read(req: urllib.request.Request, what: str, timeout: float,
+          etag: str | None = None) -> tuple[str | None, str | None, float | None]:
+    """ยิง request -> (ข้อความ หรือ None ถ้า 304, etag, fresh_for)."""
+    if etag:
+        req.add_header("If-None-Match", etag)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read().decode("utf-8")
+            headers = resp.headers
+            return resp.read().decode("utf-8"), headers.get("ETag"), cache_freshness(headers)
     except urllib.error.HTTPError as exc:
+        if exc.code == 304 and etag:
+            headers = exc.headers or {}
+            return None, headers.get("ETag") or etag, cache_freshness(headers)
         raise PriceFetchError(f"{what}: HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise PriceFetchError(f"{what}: {exc}") from exc
 
 
+def fetch_exchange(league: str, exchange_type: str, timeout: float = 30.0,
+                   etag: str | None = None) -> Fetched:
+    """ดึงราคา exchange 1 หมวด (ส่ง etag เดิมมาได้ -> 304 = data None). fail -> PriceFetchError."""
+    raw, new_etag, fresh = _read(build_request(league, exchange_type), exchange_type, timeout, etag)
+    if raw is None:
+        return Fetched(None, new_etag, fresh)
+    try:
+        return Fetched(parse_response(raw), new_etag, fresh)
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise PriceFetchError(f"{exchange_type}: {exc}") from exc
+
+
 def fetch_type(league: str, exchange_type: str, timeout: float = 30.0) -> dict[str, PriceEntry]:
     """ดึงและ parse ราคา 1 หมวด. ถ้า fail จะ raise PriceFetchError."""
-    raw = _read(build_request(league, exchange_type), exchange_type, timeout)
-    return parse_response(raw)
+    return fetch_exchange(league, exchange_type, timeout).data
 
 
 def _kebab(pascal: str) -> str:
@@ -114,13 +166,21 @@ def build_item_request(league: str, item_type: str) -> urllib.request.Request:
     return urllib.request.Request(f"{ITEM_URL}?{query}", headers=headers)
 
 
-def fetch_item_type(league: str, item_type: str, timeout: float = 30.0) -> list[ItemPrice]:
-    """ดึงและ parse ราคาของแบบชิ้น (unique/tablet) 1 หมวด. fail จะ raise PriceFetchError."""
-    raw = _read(build_item_request(league, item_type), item_type, timeout)
+def fetch_items(league: str, item_type: str, timeout: float = 30.0,
+                etag: str | None = None) -> Fetched:
+    """ดึงของแบบชิ้น (unique/tablet) 1 หมวด (ส่ง etag เดิมมาได้ -> 304 = data None)."""
+    raw, new_etag, fresh = _read(build_item_request(league, item_type), item_type, timeout, etag)
+    if raw is None:
+        return Fetched(None, new_etag, fresh)
     try:
-        return parse_item_response(raw, item_type)
+        return Fetched(parse_item_response(raw, item_type), new_etag, fresh)
     except (ValueError, AttributeError, TypeError) as exc:
         raise PriceFetchError(f"{item_type}: {exc}") from exc
+
+
+def fetch_item_type(league: str, item_type: str, timeout: float = 30.0) -> list[ItemPrice]:
+    """ดึงและ parse ราคาของแบบชิ้น (unique/tablet) 1 หมวด. fail จะ raise PriceFetchError."""
+    return fetch_items(league, item_type, timeout).data
 
 
 def fetch_league_index(timeout: float = 10.0) -> tuple[list[str], list[str]]:
@@ -222,9 +282,23 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
             # poe.ninja รู้จักไอเทมแต่ยังไม่มีข้อมูลซื้อขาย — เก็บไว้แต่ mark ว่าไม่มีข้อมูล.
             result[key] = PriceEntry(0.0, 0.0, has_market_data=False)
             continue
-        result[key] = to_entry(float(primary_value))
+        result[key] = to_entry(float(primary_value), line.get("sparkline"),
+                               line.get("volumePrimaryValue"))
 
     return result
+
+
+def sparkline_change(spark) -> tuple[float | None, int]:
+    """sparkline ของ poe.ninja -> (% ที่เปลี่ยน, จำนวนวันที่ครอบคลุม).
+    data = % เทียบวันแรกที่มีข้อมูล รายวัน 7 จุด (None = วันที่ยังไม่มีข้อมูล).
+    มีข้อมูลน้อยกว่า 2 จุด = บอกแนวโน้มไม่ได้ -> (None, 0)."""
+    if not isinstance(spark, dict):
+        return None, 0
+    points = [p for p in (spark.get("data") or []) if isinstance(p, (int, float))]
+    change = spark.get("totalChange")
+    if len(points) < 2 or not isinstance(change, (int, float)):
+        return None, 0
+    return float(change), len(points) - 1
 
 
 def _entry_maker(obj: dict):
@@ -240,11 +314,17 @@ def _entry_maker(obj: dict):
     exalted_per_primary = 1.0 if primary == "exalted" else float(rates.get("exalted") or 1.0)
     chaos_per_primary = 1.0 if primary == "chaos" else float(rates.get("chaos") or 0.0)
 
-    def to_entry(primary_value: float) -> PriceEntry:
+    def to_entry(primary_value: float, spark=None, volume=None) -> PriceEntry:
+        change, days = sparkline_change(spark)
+        volume_divine = (float(volume) * divine_per_primary
+                         if isinstance(volume, (int, float)) else None)
         return PriceEntry(
             primary_value * divine_per_primary,
             round(primary_value * exalted_per_primary, 1),
             round(primary_value * chaos_per_primary, 1),
+            change_pct=change,
+            change_days=days,
+            volume_divine=volume_divine,
         )
 
     return to_entry
@@ -264,7 +344,7 @@ def parse_item_response(raw: str, category: str = "") -> list[ItemPrice]:
         items.append(ItemPrice(
             name=name,
             base_type=line.get("baseType") or "",
-            entry=to_entry(float(value)),
+            entry=to_entry(float(value), line.get("sparkLine") or line.get("sparkline")),
             listings=int(line.get("listingCount") or 0),
             variant=line.get("variant") or None,
             category=category,
