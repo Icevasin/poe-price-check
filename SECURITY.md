@@ -46,7 +46,8 @@
 ## 3. ขอบเขตสิทธิ์ที่โปรแกรมใช้
 
 - จับภาพหน้าจอ (GDI `BitBlt`) — สิทธิ์ผู้ใช้ปกติ ไม่ต้องเป็น admin
-- global hotkey (`RegisterHotKey`) — เห็น **เฉพาะปุ่มที่ลงทะเบียน** (F5/F4/Ctrl+Alt+Q)
+- global hotkey (`RegisterHotKey`) — เห็น **เฉพาะปุ่มที่ลงทะเบียน** (ค่าเริ่มต้น F9/F6 +
+  F8/Ctrl+Alt+Q; F9/F6 เปลี่ยนได้ในหน้าตั้งค่า) — Ctrl+C ไม่ได้ลงทะเบียน โปรแกรมดูแค่ว่า clipboard เปลี่ยน
   ไม่ใช่ keylogger; ไม่ได้ใช้ keyboard hook ระดับล่างที่อ่านทุกปุ่ม
 - clipboard (โหมด Ctrl+C, ปิดได้ใน Settings) — วนเช็คแค่ **เลขลำดับการเปลี่ยนแปลง**
   (`GetClipboardSequenceNumber`) ซึ่งไม่ต้องเปิด clipboard; อ่านข้อความเฉพาะตอนที่เปลี่ยน

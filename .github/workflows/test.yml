@@ -1,0 +1,35 @@
+# เทสต์ทุก push / pull request บน Windows (โปรแกรมนี้รันบน Windows เท่านั้น):
+#   1) unittest ทั้งหมด (offline — ไม่ยิงเน็ต ไม่จับหน้าจอ)
+#   2) smoke test UI: สร้าง overlay Tk / popup / clipboard / หน้าตั้งค่า จริง แล้วปิด
+# (release.yml ยังรัน unittest ซ้ำก่อน build ตอน push tag v* เหมือนเดิม)
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+      - name: UI smoke test
+        run: python .github/ci_smoke.py
