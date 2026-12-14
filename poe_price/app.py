@@ -68,20 +68,39 @@ class App:
 
     def _initial_fetch(self) -> None:
         """ดึงราคาครั้งแรก + ตั้ง auto-refresh ทุก 30 นาที. รายงานผลจริงผ่าน status."""
-        self.repo.start_auto_refresh()
-        # ดึงรายชื่อลีกไว้เติมดรอปดาวน์ในหน้า Settings — พลาดได้ไม่เป็นไร (มี fallback)
-        try:
-            from .client import PriceFetchError, fetch_leagues
-            self.queue.put(("leagues", fetch_leagues()))
-        except PriceFetchError:
-            pass
+        # ดึงรายชื่อลีก "ก่อน" ราคา — ถ้าลีกใน config ปิดไปแล้ว จะได้ย้ายลีกก่อนดึงราคาลีกเก่าทิ้งเปล่า ๆ
         c = self.config
+        migrated = self._fetch_leagues_and_migrate(c.league)
+        note = ""
+        if migrated:
+            # ตั้ง repo จากตรงนี้เลย (ยังไม่เริ่ม auto-refresh) — config จะถูกอัปเดตบน Tk thread
+            self.repo.league = migrated[1]
+            note = f" · ลีก {migrated[0]} ปิดแล้ว ย้ายไป {migrated[1]} ให้อัตโนมัติ"
+        self.repo.start_auto_refresh()
         n = self.repo.item_count
         if n > 0:
             self.queue.put(("status", f"พร้อม! ได้ราคา {n} รายการ — {c.toggle_key} แสดง/ซ่อน · "
-                                       f"{c.currency_key} หน่วยเงิน · F8 ตั้งค่า"))
+                                       f"{c.currency_key} หน่วยเงิน · F8 ตั้งค่า{note}"))
         else:
             self.queue.put(("status", "ดึงราคาไม่ได้ (เช็คเน็ต/ชื่อลีก) — กด F8 → 'ดึงราคาใหม่ตอนนี้'"))
+
+    def _fetch_leagues_and_migrate(self, league: str) -> tuple[str, str] | None:
+        """(รันบน background thread) ดึงรายชื่อลีกไปเติมดรอปดาวน์ใน Settings และเช็คว่า
+        ลีก `league` ปิดไปแล้วไหม. ถ้าปิด -> ส่ง "league_migrated" ให้ Tk thread อัปเดต config
+        แล้วคืน (ลีกเก่า, ลีกใหม่); ไม่งั้นคืน None. ดึงพลาดได้ไม่เป็นไร (มี fallback)."""
+        from .client import PriceFetchError, fetch_league_index, pick_migration
+
+        try:
+            current, old = fetch_league_index()
+        except PriceFetchError:
+            return None
+        self.queue.put(("leagues", current))
+        target = pick_migration(league, current, old)
+        if target is None:
+            return None
+        print(f"[App] ลีก {league} ปิดแล้ว -> ย้ายไป {target}")
+        self.queue.put(("league_migrated", (league, target)))
+        return league, target
 
     def _start_hotkeys(self) -> None:
         """สร้าง+เริ่ม HotkeyListener จากปุ่มใน config (เรียกซ้ำได้ตอนเปลี่ยนปุ่ม)."""
@@ -151,6 +170,8 @@ class App:
                     self._status(payload)
                 elif action == "leagues":
                     self._leagues = payload
+                elif action == "league_migrated":
+                    self._apply_league_migration(*payload)
         except queue.Empty:
             pass
         if self._running:
@@ -212,6 +233,17 @@ class App:
         else:
             self._status(f"บันทึกการตั้งค่าแล้ว ({c.currency})")
 
+    def _apply_league_migration(self, old: str, new: str) -> None:
+        """(Tk thread) ย้ายลีกที่ปิดแล้วไปลีกปัจจุบัน + บันทึก config."""
+        if self.config.league != old:
+            return  # ผู้ใช้เปลี่ยนลีกเองไปแล้วระหว่างนั้น — ไม่ทับ
+        self.config.league = new
+        self.config.save()
+        if self.repo.league != new:
+            # มาจากรอบ refresh (ราคาที่ได้ยังเป็นของลีกเก่า) — ดึงลีกใหม่ทันที
+            self.repo.league = new
+            self._refresh_now()
+
     def _refresh_now(self) -> None:
         """ดึงราคาใหม่จาก poe.ninja ทันที (ไม่ต้องรอรอบ 30 นาที). เรียกจากปุ่มใน Settings."""
         self._status(f"กำลังดึงราคาลีก {self.config.league} ใหม่…")
@@ -225,12 +257,9 @@ class App:
         except Exception as exc:
             self.queue.put(("status", f"ดึงราคาไม่ได้: {exc}"))
         # ถ้าตอนเปิดโปรแกรมดึงรายชื่อลีกพลาด (เน็ตล่มชั่วคราว) ลองใหม่ตอนกด refresh
+        # (รวมถึงเช็คย้ายลีกที่ปิดแล้วด้วย)
         if self._leagues is None:
-            try:
-                from .client import PriceFetchError, fetch_leagues
-                self.queue.put(("leagues", fetch_leagues()))
-            except PriceFetchError:
-                pass
+            self._fetch_leagues_and_migrate(self.repo.league)
 
     # ---- worker (รันบน background thread) ----------------------------------
 

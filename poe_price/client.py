@@ -80,10 +80,11 @@ def fetch_type(league: str, exchange_type: str, timeout: float = 30.0) -> dict[s
     return parse_response(raw)
 
 
-def fetch_leagues(timeout: float = 10.0) -> list[str]:
-    """ดึงรายชื่อลีกปัจจุบันทั้งหมดจาก poe.ninja. ถ้า fail จะ raise PriceFetchError.
+def fetch_league_index(timeout: float = 10.0) -> tuple[list[str], list[str]]:
+    """ดึงรายชื่อลีกจาก poe.ninja -> (ลีกที่เปิดอยู่, ลีกที่ปิดไปแล้ว). fail จะ raise PriceFetchError.
 
-    ใช้เติมตัวเลือกลีกในหน้า Settings อัตโนมัติ — ลีกใหม่มาไม่ต้องออกเวอร์ชันใหม่.
+    ลีกที่เปิดอยู่ใช้เติมตัวเลือกในหน้า Settings (ลีกใหม่มาไม่ต้องออกเวอร์ชันใหม่);
+    ลีกที่ปิดแล้วใช้ตัดสินว่าต้องย้ายลีกใน config อัตโนมัติไหม (ดู pick_migration).
     """
     headers = {
         "User-Agent": _USER_AGENT,
@@ -98,19 +99,56 @@ def fetch_leagues(timeout: float = 10.0) -> list[str]:
         raise PriceFetchError(f"leagues: HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
         raise PriceFetchError(f"leagues: {exc}") from exc
-    return parse_leagues(raw)
+    try:
+        return parse_league_index(raw)
+    except (ValueError, AttributeError) as exc:  # JSON เพี้ยน/ผิดรูป
+        raise PriceFetchError(f"leagues: {exc}") from exc
 
 
-def parse_leagues(raw: str) -> list[str]:
-    """แปลง JSON ของ index-state -> รายชื่อลีก (คงลำดับจาก API: ลีกใหม่มาก่อน).
-    ฟังก์ชันบริสุทธิ์ แยกไว้ให้เทสต์ offline ได้เหมือน parse_response."""
-    obj = json.loads(raw)
+def fetch_leagues(timeout: float = 10.0) -> list[str]:
+    """รายชื่อลีกที่เปิดอยู่ตอนนี้ (ดู fetch_league_index)."""
+    return fetch_league_index(timeout)[0]
+
+
+def _league_names(obj: dict, key: str) -> list[str]:
     names: list[str] = []
-    for league in obj.get("economyLeagues") or []:
+    for league in obj.get(key) or []:
         name = league.get("name")
         if isinstance(name, str) and name and name not in names:
             names.append(name)
     return names
+
+
+def parse_league_index(raw: str) -> tuple[list[str], list[str]]:
+    """แปลง JSON ของ index-state -> (economyLeagues, oldEconomyLeagues) เป็นรายชื่อ
+    (คงลำดับจาก API: ลีกใหม่มาก่อน). ฟังก์ชันบริสุทธิ์ เทสต์ offline ได้."""
+    obj = json.loads(raw)
+    return _league_names(obj, "economyLeagues"), _league_names(obj, "oldEconomyLeagues")
+
+
+def parse_leagues(raw: str) -> list[str]:
+    """รายชื่อลีกที่เปิดอยู่จาก JSON ของ index-state (ดู parse_league_index)."""
+    return parse_league_index(raw)[0]
+
+
+# ลีกถาวร — ไม่ใช่ลีกชั่วคราวที่ควรย้ายไปหา (และไม่มีวันปิด)
+_PERMANENT_LEAGUES = frozenset({"Standard", "Hardcore", "Early Access", "HC Early Access"})
+
+
+def pick_migration(current: str, leagues: list[str], old_leagues: list[str]) -> str | None:
+    """ถ้าลีก `current` ปิดไปแล้ว คืนลีกปัจจุบันที่ควรย้ายไป; ไม่งั้นคืน None.
+
+    ย้ายเฉพาะลีกที่ poe.ninja บอกว่า "ปิดแล้ว" จริง (อยู่ใน old_leagues และไม่อยู่ใน leagues)
+    — ชื่อลีกที่ผู้ใช้พิมพ์เอง/สะกดผิดจะไม่ถูกแตะ. คนเล่น HC ย้ายไปลีก HC ใหม่.
+    ลีกปัจจุบัน = ลีกแรกตามลำดับ API (ลีกใหม่มาก่อน) ที่ไม่ใช่ลีกถาวร.
+    """
+    if current in leagues or current not in old_leagues:
+        return None
+    hardcore = current.startswith("HC ")
+    for name in leagues:
+        if name not in _PERMANENT_LEAGUES and name.startswith("HC ") == hardcore:
+            return name
+    return None
 
 
 def parse_response(raw: str) -> dict[str, PriceEntry]:

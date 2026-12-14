@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from poe_price.client import parse_leagues, parse_response
+from poe_price.client import parse_league_index, parse_leagues, parse_response, pick_migration
 
 # จำลองรูปร่าง response ของ poe.ninja PoE2 exchange/current/overview
 # ลีกนี้ primary = divine, มี rate exalted ต่อ 1 divine.
@@ -111,6 +111,70 @@ class TestParseLeagues(unittest.TestCase):
         self.assertEqual(parse_leagues("{}"), [])
         self.assertEqual(parse_leagues('{"economyLeagues": null}'), [])
 
+
+
+# จำลอง index-state ช่วงเปลี่ยนลีก: ลีกใหม่เปิด, Forbidden Rites ย้ายไป oldEconomyLeagues
+_SAMPLE_INDEX_AFTER_LAUNCH = json.dumps(
+    {
+        "economyLeagues": [
+            {"name": "Conquerors of Wraeclast", "hardcore": False},
+            {"name": "HC Conquerors of Wraeclast", "hardcore": True},
+            {"name": "Standard", "hardcore": False},
+            {"name": "Hardcore", "hardcore": True},
+            {"name": "Early Access", "hardcore": False},
+            {"name": "HC Early Access", "hardcore": True},
+        ],
+        "oldEconomyLeagues": [
+            {"name": "Forbidden Rites"},
+            {"name": "Runes of Aldur"},
+            {"name": "HC Forbidden Rites"},
+            {"name": "HC Runes of Aldur"},
+        ],
+    }
+)
+
+
+class TestParseLeagueIndex(unittest.TestCase):
+    def test_current_and_old(self):
+        current, old = parse_league_index(_SAMPLE_INDEX_AFTER_LAUNCH)
+        self.assertEqual(current[0], "Conquerors of Wraeclast")
+        self.assertIn("Forbidden Rites", old)
+        self.assertNotIn("Forbidden Rites", current)
+
+    def test_missing_old_section(self):
+        self.assertEqual(parse_league_index(_SAMPLE_LEAGUES)[1], [])
+
+
+class TestPickMigration(unittest.TestCase):
+    def setUp(self):
+        self.current, self.old = parse_league_index(_SAMPLE_INDEX_AFTER_LAUNCH)
+
+    def pick(self, league):
+        return pick_migration(league, self.current, self.old)
+
+    def test_ended_softcore_moves_to_new_league(self):
+        self.assertEqual(self.pick("Forbidden Rites"), "Conquerors of Wraeclast")
+        self.assertEqual(self.pick("Runes of Aldur"), "Conquerors of Wraeclast")
+
+    def test_ended_hardcore_moves_to_new_hc_league(self):
+        self.assertEqual(self.pick("HC Forbidden Rites"), "HC Conquerors of Wraeclast")
+
+    def test_active_league_untouched(self):
+        for league in self.current:  # รวม Standard/Hardcore/Early Access
+            self.assertIsNone(self.pick(league), league)
+
+    def test_unknown_league_untouched(self):
+        # ชื่อที่พิมพ์เอง/สะกดผิด ไม่ได้อยู่ในลีกที่ปิดแล้ว -> ไม่แตะ
+        self.assertIsNone(self.pick("My Private League"))
+        self.assertIsNone(self.pick("forbidden rites"))
+
+    def test_no_temporary_league_running(self):
+        # ช่วงรอยต่อที่มีแต่ลีกถาวร -> ไม่ย้าย (ไม่โยนผู้ใช้ไป Standard)
+        self.assertIsNone(pick_migration("Forbidden Rites", ["Standard", "Hardcore"], ["Forbidden Rites"]))
+
+    def test_no_new_hc_league(self):
+        self.assertIsNone(pick_migration("HC Forbidden Rites", ["Conquerors of Wraeclast", "Standard"],
+                                         ["HC Forbidden Rites"]))
 
 if __name__ == "__main__":
     unittest.main()
