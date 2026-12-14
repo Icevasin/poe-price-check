@@ -7,8 +7,9 @@
   - เทียบถือ divine:  มูลค่าเป็น divine ตอนนี้ เทียบกับ divine ที่จ่ายไป
                       (บวก = ดีกว่าถือ divine เฉย ๆ)
   - เทียบถือ exalted: แบบเดียวกันแต่คิดเป็น exalted (ใช้อัตรา ex/div ตอนซื้อกับตอนนี้)
-ใช้ราคากลางของ poe.ninja — ยังไม่หักส่วนต่างซื้อ-ขายใน Currency Exchange ของเกม
-(ของจริงจะได้น้อยกว่านี้เล็กน้อย โดยเฉพาะของวอลุ่มต่ำ).
+ค่าเริ่มต้นใช้ราคากลางของ poe.ninja (ยังไม่หักส่วนต่างซื้อ-ขาย). ถ้าเปิดใช้ Trade ของ GGG
+จะซื้อสมมติที่ราคา "ซื้อได้ทันที" และขายที่ราคา "ขายได้ทันที" จาก Currency Exchange จริง
+(exchange.py) — กำไร/ขาดทุนจึงรวมส่วนต่างแล้ว (price_source = "exchange").
 
 stdlib ล้วน; ใช้จาก Tk thread หรือ CLI เท่านั้น (ไม่มี lock).
 """
@@ -41,6 +42,8 @@ class PaperTrade:
     exit_divine: float | None = None
     exit_ex_per_divine: float | None = None
     closed_at: float | None = None
+    entry_source: str = "ninja"  # "ninja" = ราคากลาง, "exchange" = ราคาซื้อได้ทันทีจาก Exchange
+    exit_source: str | None = None
 
     @property
     def is_open(self) -> bool:
@@ -122,32 +125,37 @@ class PaperBook:
     def trades(self, league: str | None = None) -> list[PaperTrade]:
         return [t for t in self._trades if league is None or t.league == league]
 
-    def open(self, snapshot: PriceSnapshot, league: str, name: str, qty: float) -> PaperTrade:
-        """ซื้อสมมติ qty ชิ้นที่ราคาตอนนี้. ข้อมูลผิด -> ValueError ข้อความไทย."""
+    def open(self, snapshot: PriceSnapshot, league: str, name: str, qty: float,
+             price_divine: float | None = None) -> PaperTrade:
+        """ซื้อสมมติ qty ชิ้นที่ราคาตอนนี้ (price_divine = ราคาซื้อจริงจาก Exchange ถ้ามี;
+        ไม่ส่ง = ราคากลาง poe.ninja). ข้อมูลผิด -> ValueError ข้อความไทย."""
         if not qty or qty <= 0:
             raise ValueError("จำนวนต้องมากกว่า 0")
         key = find_currency(snapshot, name)
         entry = snapshot.prices[key]
         trade = PaperTrade(
             id=self._next_id, league=league, key=key, name=entry.name or name, qty=float(qty),
-            entry_divine=entry.divine_value, entry_ex_per_divine=_ex_per_divine(snapshot),
-            opened_at=self._clock(),
+            entry_divine=price_divine if price_divine else entry.divine_value,
+            entry_ex_per_divine=_ex_per_divine(snapshot), opened_at=self._clock(),
+            entry_source="exchange" if price_divine else "ninja",
         )
         self._next_id += 1
         self._trades.append(trade)
         self._save()
         return trade
 
-    def close(self, trade_id: int, snapshot: PriceSnapshot) -> PaperTrade:
-        """ขายสมมติที่ราคาตอนนี้ (ล็อกผลไว้ ราคาเปลี่ยนทีหลังไม่กระทบ)."""
+    def close(self, trade_id: int, snapshot: PriceSnapshot,
+              price_divine: float | None = None) -> PaperTrade:
+        """ขายสมมติที่ราคาตอนนี้ (price_divine = ราคาขายจริงจาก Exchange ถ้ามี) แล้วล็อกผลไว้."""
         trade = self._get(trade_id)
         if not trade.is_open:
             raise ValueError(f"รายการ #{trade_id} ขายไปแล้ว")
         entry = snapshot.prices.get(trade.key)
         if entry is None or not entry.has_market_data:
             raise ValueError(f'ตอนนี้ไม่มีราคา "{trade.name}" (ลีกตรงกับตอนซื้อไหม?)')
-        closed = replace(trade, exit_divine=entry.divine_value,
-                         exit_ex_per_divine=_ex_per_divine(snapshot), closed_at=self._clock())
+        closed = replace(trade, exit_divine=price_divine if price_divine else entry.divine_value,
+                         exit_ex_per_divine=_ex_per_divine(snapshot), closed_at=self._clock(),
+                         exit_source="exchange" if price_divine else "ninja")
         self._trades[self._trades.index(trade)] = closed
         self._save()
         return closed

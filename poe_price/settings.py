@@ -44,7 +44,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     win.resizable(False, False)
     f = _fonts()
 
-    txt = tk.Text(win, width=50, height=38, wrap="word", font=f["base"],
+    txt = tk.Text(win, width=50, height=40, wrap="word", font=f["base"],
                   bg="#ffffff", fg=_FG, padx=20, pady=16, relief="flat",
                   cursor="arrow", spacing2=2)
     txt.tag_configure("h", font=f["head"], foreground="#10508c", spacing1=12, spacing3=6)
@@ -64,12 +64,14 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("ชี้เมาส์ที่ไอเทมในเกม แล้วกด Ctrl+C (ฟีเจอร์คัดลอกของเกมเอง)")
     add("→ ราคาโผล่ข้างเมาส์ ~10 วินาที — แม่นกว่า F9 เพราะรู้ base / rarity / จำนวนกองแน่นอน")
     add("ใช้ได้กับ currency, unique, tablet, uncut gem")
-    add("•  ติ๊ก “ราคาราย mod ของ Tablet” = ถามราคาแยกทีละ mod จาก Trade ของ GGG")
+    add("•  ติ๊ก “ใช้ Trade ของ pathofexile.com” = ถามราคาแยกทีละ mod จาก Trade ของ GGG")
     add("    (ช้ากว่า เพราะ trade จำกัดจำนวนคำขอ — ถ้าขึ้นให้รอ ก็รอตามที่บอก)")
 
     add("ตลาด & เทรดสมมติ", "h")
     add("F8 → “📈 ตลาด & เทรดสมมติ” — ดู currency ขึ้นแรง/ลงแรง/วอลุ่ม")
     add("และลอง “ซื้อสมมติ” ไว้ดูกำไร/ขาดทุนภายหลัง (ไม่ซื้อขายจริง ไม่แตะเกม)")
+    add("•  “💱 ราคาซื้อขายจริง” = ราคาที่ซื้อ/ขายได้ทันทีใน Currency Exchange ของเกม")
+    add("    + ส่วนต่าง (ต้องติ๊ก “ใช้ Trade ของ pathofexile.com” ก่อน)")
 
     add("ปุ่มลัด", "h")
     add("F9     แสดง / ซ่อนราคา")
@@ -182,7 +184,8 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     ttk.Checkbutton(frm, text="กด Ctrl+C บนไอเทมในเกม = โชว์ราคาข้างเมาส์", variable=clip_var
                     ).grid(row=8, column=0, columnspan=2, sticky="w", padx=10, pady=(8, 2))
     trade_var = tk.BooleanVar(value=config.trade_lookup)
-    ttk.Checkbutton(frm, text="ราคาราย mod ของ Tablet (ถาม Trade ของ pathofexile.com)",
+    ttk.Checkbutton(frm, text="ใช้ Trade ของ pathofexile.com (ราคาราย mod ของ Tablet\n"
+                              "+ ราคาซื้อขายจริงใน Currency Exchange)",
                     variable=trade_var).grid(row=9, column=0, columnspan=2, sticky="w",
                                              padx=10, pady=(2, 4))
 

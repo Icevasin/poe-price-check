@@ -2,6 +2,9 @@
 
 แท็บ 1 สรุปตลาด: currency ขึ้นแรง / ลงแรง / วอลุ่มสูง / ต่ำกว่าค่าเฉลี่ย (ประวัติในเครื่อง)
 แท็บ 2 เทรดสมมติ: จด "ถ้าซื้อ X ตอนนี้" แล้วดูกำไร/ขาดทุนเทียบถือ divine / exalted
+ราคาซื้อ-ขายจริง: ถาม Currency Exchange ของ GGG (exchange.py) เฉพาะเมื่อผู้ใช้เปิด
+"ใช้ Trade ของ pathofexile.com" ในหน้าตั้งค่า และกดปุ่มเอง — งานเน็ตรันบน thread แยก
+ผลกลับมาทาง queue (Tk อ่านด้วย after) ตามกฎ threading ของโปรเจกต์
 
 เป็นหน้าต่าง Tk ปกติ (คลิกได้) เหมือนหน้าตั้งค่า — สร้าง/แก้บน Tk thread เท่านั้น.
 อัปเดตเองเมื่อดึงราคาชุดใหม่ (เช็ค repo.generation ทุก 30 วิ). ไม่ซื้อขายจริง ไม่แตะเกม.
@@ -9,11 +12,15 @@
 
 from __future__ import annotations
 
+import queue
+import threading
 import time
 import tkinter as tk
+import webbrowser
 from datetime import datetime
 from tkinter import ttk
 
+from .exchange import book_text
 from .market import DEFAULT_MIN_VOLUME, MODES, market_rows, pct_text, rank, to_unit
 from .paper import evaluate
 from .scan import format_number
@@ -31,8 +38,10 @@ def _tag(pct: float | None) -> str:
     return "up" if pct > 0 else "down"
 
 
-def open_market(parent: tk.Misc, repo, history, book, unit: str) -> tk.Toplevel:
-    """repo = PriceRepository, history = PriceHistory, book = PaperBook, unit = หน่วยแสดงราคา."""
+def open_market(parent: tk.Misc, repo, history, book, unit: str,
+                get_trade=None, trade_enabled=lambda: False) -> tk.Toplevel:
+    """repo = PriceRepository, history = PriceHistory, book = PaperBook, unit = หน่วยแสดงราคา,
+    get_trade() = TradeClient (สร้างบน Tk thread), trade_enabled() = ผู้ใช้เปิด Trade ไว้ไหม."""
     win = tk.Toplevel(parent)
     win.title("ตลาด & เทรดสมมติ — PoE Price Check")
     win.attributes("-topmost", True)
@@ -118,6 +127,72 @@ def open_market(parent: tk.Misc, repo, history, book, unit: str) -> tk.Toplevel:
     mode_var.trace_add("write", lambda *_: render_summary())
     vol_var.trace_add("write", lambda *_: render_summary())
 
+    # ---- ราคาซื้อ-ขายจริงจาก Exchange (งานเน็ตบน thread แยก) -----------------
+    jobs: queue.Queue = queue.Queue()
+
+    def run_async(work, done) -> None:
+        """work() รันบน thread แยก; done(ผล, error) ถูกเรียกบน Tk thread."""
+        def worker() -> None:
+            try:
+                jobs.put((done, work(), None))
+            except Exception as exc:  # ส่ง error กลับไปให้ Tk แสดง
+                jobs.put((done, None, exc))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def pump() -> None:
+        if not win.winfo_exists():
+            return
+        try:
+            while True:
+                done, result, error = jobs.get_nowait()
+                done(result, error)
+        except queue.Empty:
+            pass
+        win.after(150, pump)
+
+    def fetch_book(key: str, done) -> bool:
+        """เริ่มถาม Exchange ของ key. ยังไม่เปิด Trade -> แจ้งแล้วคืน False."""
+        if not trade_enabled() or get_trade is None:
+            done(None, RuntimeError("ต้องเปิด “ใช้ Trade ของ pathofexile.com” ในหน้าตั้งค่า (F8) ก่อน"))
+            return False
+        from .exchange import order_book
+
+        client, league, snap = get_trade(), repo.league, repo.snapshot
+        run_async(lambda: order_book(client, league, snap, key), done)
+        return True
+
+    ex_box = ttk.Frame(tab1)
+    ex_box.pack(fill="x", pady=(8, 0))
+    ex_lbl = ttk.Label(tab1, text="เลือกแถวแล้วกด “ราคาซื้อขายจริง” เพื่อดูราคาที่ซื้อ/ขายได้ทันทีใน "
+                                  "Currency Exchange ของเกม", style="Dim.TLabel", justify="left")
+    web = {"url": None}
+
+    def open_web() -> None:
+        if web["url"]:
+            webbrowser.open(web["url"])
+
+    def show_book(ob, error) -> None:
+        if error is not None:
+            ex_lbl.config(text=f"ถามราคาจาก Exchange ไม่ได้: {error}", foreground=_DOWN)
+            return
+        ex_lbl.config(text=book_text(ob, repo.snapshot), foreground=_FG)
+
+    def real_prices() -> None:
+        sel = tree.selection()
+        if not sel or sel[0] not in repo.snapshot.prices:
+            ex_lbl.config(text="เลือกแถวในตารางก่อน", foreground=_DOWN)
+            return
+        from .exchange import exchange_web_url, pick_pair
+
+        entry = repo.snapshot.prices[sel[0]]
+        web["url"] = exchange_web_url(repo.league, pick_pair(sel[0], entry), entry.trade_id or sel[0])
+        if fetch_book(sel[0], show_book):
+            ex_lbl.config(text=f"กำลังถาม Exchange ของ GGG เรื่อง {entry.name} …", foreground=_FG)
+
+    ttk.Button(ex_box, text="💱  ราคาซื้อขายจริง (แถวที่เลือก)", command=real_prices).pack(side="left")
+    ttk.Button(ex_box, text="เปิดหน้า Exchange ในเบราว์เซอร์", command=open_web).pack(side="left", padx=10)
+    ex_lbl.pack(anchor="w", pady=(6, 0))
+
     # ---- แท็บ 2: เทรดสมมติ --------------------------------------------------
     tab2 = ttk.Frame(nb, padding=10)
     nb.add(tab2, text="  เทรดสมมติ  ")
@@ -130,6 +205,9 @@ def open_market(parent: tk.Misc, repo, history, book, unit: str) -> tk.Toplevel:
     ttk.Label(form, text="จำนวน", style="Lbl.TLabel").pack(side="left", padx=(12, 0))
     qty_var = tk.StringVar(value="1")
     ttk.Entry(form, textvariable=qty_var, width=8).pack(side="left", padx=6)
+    real_var = tk.BooleanVar(value=False)
+    ttk.Checkbutton(form, text="ใช้ราคาซื้อขายจริงจาก Exchange", variable=real_var
+                    ).pack(side="left", padx=(12, 0))
     msg = ttk.Label(tab2, text="", style="Lbl.TLabel")
 
     pcols = ("id", "name", "qty", "buy", "now", "pnl", "vsdiv", "vsex", "days")
@@ -186,13 +264,39 @@ def open_market(parent: tk.Misc, repo, history, book, unit: str) -> tk.Toplevel:
         except ValueError:
             say("จำนวนต้องเป็นตัวเลข", ok=False)
             return
+        name = name_var.get().strip()
+
+        def open_at(price) -> None:
+            try:
+                t = book.open(repo.snapshot, repo.league, name, qty, price_divine=price)
+            except (ValueError, OSError) as exc:
+                say(str(exc), ok=False)
+                return
+            where = "ราคาซื้อได้ทันทีใน Exchange" if price else "ราคากลาง poe.ninja"
+            say(f"ซื้อสมมติ #{t.id}: {t.qty:g}x {t.name} @ {format_number(t.entry_divine, 4)} div ({where})")
+            render_trades()
+
+        if not real_var.get():
+            open_at(None)
+            return
+        from .paper import find_currency
+
         try:
-            t = book.open(repo.snapshot, repo.league, name_var.get().strip(), qty)
-        except (ValueError, OSError) as exc:
+            key = find_currency(repo.snapshot, name)
+        except ValueError as exc:
             say(str(exc), ok=False)
             return
-        say(f"ซื้อสมมติ #{t.id}: {t.qty:g}x {t.name} @ {format_number(t.entry_divine, 4)} div")
-        render_trades()
+
+        def done(ob, error) -> None:
+            if error is not None:
+                say(f"ถามราคาจาก Exchange ไม่ได้: {error}", ok=False)
+            elif ob.ask_divine() is None:
+                say("ตอนนี้ไม่มีใครขายใน Exchange — ยังไม่ได้ซื้อสมมติ", ok=False)
+            else:
+                open_at(ob.ask_divine())
+
+        if fetch_book(key, done):
+            say("กำลังถามราคาซื้อจาก Exchange …")
 
     def selected() -> int | None:
         sel = ptree.selection()
@@ -203,13 +307,31 @@ def open_market(parent: tk.Misc, repo, history, book, unit: str) -> tk.Toplevel:
         if trade_id is None:
             say("เลือกรายการในตารางก่อน", ok=False)
             return
-        try:
-            t = book.close(trade_id, repo.snapshot)
-        except (ValueError, OSError) as exc:
-            say(str(exc), ok=False)
+        def close_at(price) -> None:
+            try:
+                t = book.close(trade_id, repo.snapshot, price_divine=price)
+            except (ValueError, OSError) as exc:
+                say(str(exc), ok=False)
+                return
+            where = "ราคาขายได้ทันทีใน Exchange" if price else "ราคากลาง poe.ninja"
+            say(f"ขายสมมติ #{t.id}: {t.name} @ {format_number(t.exit_divine, 4)} div ({where}) — ล็อกผลแล้ว")
+            render_trades()
+
+        trade = next((t for t in book.trades() if t.id == trade_id), None)
+        if not real_var.get() or trade is None or not trade.is_open:
+            close_at(None)
             return
-        say(f"ขายสมมติ #{t.id}: {t.name} @ {format_number(t.exit_divine, 4)} div (ล็อกผลไว้แล้ว)")
-        render_trades()
+
+        def done(ob, error) -> None:
+            if error is not None:
+                say(f"ถามราคาจาก Exchange ไม่ได้: {error}", ok=False)
+            elif ob.bid_divine() is None:
+                say("ตอนนี้ไม่มีใครรับซื้อใน Exchange — ยังไม่ได้ขายสมมติ", ok=False)
+            else:
+                close_at(ob.bid_divine())
+
+        if fetch_book(trade.key, done):
+            say("กำลังถามราคาขายจาก Exchange …")
 
     def remove() -> None:
         trade_id = selected()
@@ -234,7 +356,9 @@ def open_market(parent: tk.Misc, repo, history, book, unit: str) -> tk.Toplevel:
     ttk.Button(actions, text="ลบรายการ", command=remove).pack(side="left", padx=10)
     ttk.Label(tab2, style="Dim.TLabel", wraplength=920, justify="left", text=(
         "ไม่ได้ซื้อขายจริง — แค่จดราคาตอนกดไว้ในเครื่อง · “เทียบถือ divine” บวก = ดีกว่าถือ divine เฉย ๆ · "
-        "ราคากลาง poe.ninja ยังไม่หักส่วนต่างซื้อ-ขายในเกม (ของจริงได้น้อยกว่านี้เล็กน้อย)")
+        "ติ๊ก “ใช้ราคาซื้อขายจริง” = ซื้อที่ราคาซื้อได้ทันที / ขายที่ราคาขายได้ทันทีใน Exchange "
+        "(รวมส่วนต่างแล้ว) · ไม่ติ๊ก = ราคากลาง poe.ninja (ยังไม่หักส่วนต่าง) · "
+        "คอลัมน์ “ตอนนี้” ของรายการที่ยังถืออยู่ใช้ราคากลาง poe.ninja")
               ).pack(anchor="w", pady=(8, 0))
 
     def to_trade(_event=None) -> None:
@@ -261,5 +385,6 @@ def open_market(parent: tk.Misc, repo, history, book, unit: str) -> tk.Toplevel:
 
     render_all()
     win.after(_POLL_MS, poll)
+    win.after(150, pump)
     win.focus_force()
     return win

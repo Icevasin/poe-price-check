@@ -274,10 +274,7 @@ class App:
             placeholders = (ModQuote(WHOLE_ITEM_LABEL),) + tuple(ModQuote(m) for m in item.mods)
             quote = replace(quote, mods=placeholders)
             token = self._quote_token
-            if self._trade is None:  # สร้างบน Tk thread ที่เดียว (worker หลายตัวใช้ร่วมกัน)
-                from .trade import TradeClient
-
-                self._trade = TradeClient()
+            self._get_trade()  # สร้างบน Tk thread ที่เดียว (worker หลายตัวใช้ร่วมกัน)
             threading.Thread(target=self._trade_lookup, args=(token, item), daemon=True).start()
         self._quote = (quote, cursor_pos())
         self._draw_quote()
@@ -362,7 +359,16 @@ class App:
             return
         book = PaperBook(os.path.join(data_dir(), "paper_trades.json"))
         self._market_win = open_market(self.overlay.root, self.repo, self.history, book,
-                                       self.config.currency)
+                                       self.config.currency, get_trade=self._get_trade,
+                                       trade_enabled=lambda: self.config.trade_lookup)
+
+    def _get_trade(self):
+        """TradeClient ตัวเดียวทั้งแอป (rate limit/cache ร่วมกัน) — สร้างบน Tk thread เท่านั้น."""
+        if self._trade is None:
+            from .trade import TradeClient
+
+            self._trade = TradeClient()
+        return self._trade
 
     def _apply_settings(self, new: dict) -> None:
         c = self.config

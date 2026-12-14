@@ -48,7 +48,7 @@ The only third-party deps in the whole project are the `winrt-*` OCR bindings.
 
 ### Security posture (from SECURITY.md — preserve it)
 
-The program only screenshots, OCRs, reads the clipboard after the player's own Ctrl+C, and talks HTTPS to poe.ninja (`client.py`) — plus the official GGG trade API on www.pathofexile.com (`trade.py`) only when the user opts in (`trade_lookup`, off by default), rate-limited per GGG's headers, no cookies/session. Don't add other hosts. It must never read/write game memory, inject/hook, send input to the game, sniff packets, add telemetry, or download-and-execute code. New features must stay inside "read-only screen overlay".
+The program only screenshots, OCRs, reads the clipboard after the player's own Ctrl+C, and talks HTTPS to poe.ninja (`client.py`) — plus the official GGG trade API on www.pathofexile.com (`trade.py`; Currency Exchange order books in `exchange.py`) only when the user opts in (`trade_lookup`, off by default) and only on an explicit user action (Ctrl+C on a tablet, or a button/CLI command in the market window), rate-limited per GGG's headers, no cookies/session, no browser impersonation (a 403 is reported, with a link to open the page in the browser), read-only (never places orders). Don't add other hosts. It must never read/write game memory, inject/hook, send input to the game, sniff packets, add telemetry, or download-and-execute code. New features must stay inside "read-only screen overlay".
 
 ## Tests
 

@@ -24,6 +24,8 @@ class PriceEntry:
     - change_days:   จำนวนวันที่ change_pct ครอบคลุม (ของใหม่/ลีกเพิ่งเปิดอาจน้อยกว่า 7)
     - volume_divine: ปริมาณซื้อขาย (เฉพาะ currency/exchange) คิดเป็น divine
     name = ชื่อแสดงผลจาก poe.ninja (key ใน snapshot เป็นชื่อที่ normalize แล้ว)
+    trade_id = id ของ currency (poe.ninja ใช้ชุดเดียวกับ trade ของ GGG เช่น "alch") — ไว้ถาม Exchange
+    pair = currency ที่แลกกับของนี้มากสุด ("exalted" / "divine" / "chaos") จาก poe.ninja
     """
 
     divine_value: float
@@ -34,6 +36,8 @@ class PriceEntry:
     change_days: int = 0
     volume_divine: float | None = None
     name: str = ""
+    trade_id: str = ""
+    pair: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

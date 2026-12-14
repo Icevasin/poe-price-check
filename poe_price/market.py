@@ -15,6 +15,10 @@ CLI:
   py -m poe_price.market trades                   ดูกำไร/ขาดทุนของเทรดสมมติ
   py -m poe_price.market sell 3                   ขายสมมติรายการ #3 ที่ราคาตอนนี้
   py -m poe_price.market remove 3                 ลบรายการ #3
+  py -m poe_price.market book "Orb of Chance"     ราคาซื้อ/ขายได้ทันทีใน Currency Exchange ของ GGG
+  py -m poe_price.market buy "Orb of Chance" 50 --real   ซื้อสมมติที่ราคาซื้อได้ทันทีใน Exchange
+  py -m poe_price.market sell 3 --real            ขายสมมติที่ราคาขายได้ทันทีใน Exchange
+  (book / --real ถาม pathofexile.com — สั่งเองทีละครั้ง ไม่วนถาม)
 """
 
 from __future__ import annotations
@@ -193,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     from .history import PriceHistory
     from .paper import PaperBook
     from .repository import PriceRepository
+    from .trade import TradeError
 
     for stream in (sys.stdout, sys.stderr):  # console Windows (cp874/cp1252) พิมพ์ไทย/▲ ไม่ได้
         try:
@@ -203,13 +208,15 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="py -m poe_price.market",
                                 description="สรุปตลาด currency + เทรดสมมติ (ไม่ซื้อขายจริง)")
     p.add_argument("action", nargs="?", default="summary",
-                   choices=["summary", "buy", "trades", "sell", "remove"])
+                   choices=["summary", "buy", "trades", "sell", "remove", "book"])
     p.add_argument("args", nargs="*", help='buy: ชื่อ จำนวน · sell/remove: เลขรายการ')
     p.add_argument("--league", "-l", default=None, help="ลีก (ดีฟอลต์ = ลีกในหน้าตั้งค่า)")
     p.add_argument("--mode", "-m", choices=list(MODES), default=None)
     p.add_argument("--min-volume", type=float, default=DEFAULT_MIN_VOLUME)
     p.add_argument("--top", "-n", type=int, default=15)
     p.add_argument("--unit", "-u", choices=["divine", "exalted", "chaos"], default="divine")
+    p.add_argument("--real", action="store_true",
+                   help="buy/sell ที่ราคาจริงใน Currency Exchange ของ GGG (แทนราคากลาง poe.ninja)")
     args = p.parse_args(argv)
 
     if args.league is None:
@@ -236,8 +243,21 @@ def main(argv: list[str] | None = None) -> int:
     history = PriceHistory(history_dir)
     history.record(args.league, snapshot)
 
+    def exchange_book(key: str):
+        from .exchange import order_book
+        from .trade import TradeClient
+
+        return order_book(TradeClient(), args.league, snapshot, key)
+
     try:
-        if args.action == "summary":
+        if args.action == "book":
+            if not args.args:
+                p.error('book ต้องมีชื่อ เช่น book "Orb of Chance"')
+            from .exchange import book_text
+            from .paper import find_currency
+
+            print(book_text(exchange_book(find_currency(snapshot, " ".join(args.args))), snapshot))
+        elif args.action == "summary":
             _print_summary(snapshot, history.points(args.league), args)
         elif args.action == "buy":
             if len(args.args) < 2:
@@ -247,16 +267,31 @@ def main(argv: list[str] | None = None) -> int:
                 qty = float(args.args[-1])
             except ValueError:
                 raise ValueError(f'จำนวนต้องเป็นตัวเลข (ได้ "{args.args[-1]}")') from None
-            t = book.open(snapshot, args.league, name, qty)
+            price = None
+            if args.real:
+                from .paper import find_currency
+
+                price = exchange_book(find_currency(snapshot, name)).ask_divine()
+                if price is None:
+                    raise ValueError("ตอนนี้ไม่มีใครขายใน Exchange — ยังไม่ได้ซื้อสมมติ")
+            t = book.open(snapshot, args.league, name, qty, price_divine=price)
             print(f"ซื้อสมมติ #{t.id}: {t.qty:g}x {t.name} @ {t.entry_divine:.4g} div "
                   f"(รวม {t.qty * t.entry_divine:.4g} div)")
         elif args.action == "sell":
-            t = book.close(_trade_id(args.args), snapshot)
+            trade_id = _trade_id(args.args)
+            price = None
+            if args.real:
+                trade = next((t for t in book.trades() if t.id == trade_id), None)
+                if trade is not None and trade.is_open:
+                    price = exchange_book(trade.key).bid_divine()
+                    if price is None:
+                        raise ValueError("ตอนนี้ไม่มีใครรับซื้อใน Exchange — ยังไม่ได้ขายสมมติ")
+            t = book.close(trade_id, snapshot, price_divine=price)
             print(f"ขายสมมติ #{t.id}: {t.name} @ {t.exit_divine:.4g} div")
             _print_trades(book, snapshot, args.league)
         else:
             _print_trades(book, snapshot, args.league)
-    except ValueError as exc:
+    except (ValueError, TradeError) as exc:
         print(exc, file=sys.stderr)
         return 1
     return 0

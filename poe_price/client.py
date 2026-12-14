@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .models import ItemPrice, PriceEntry
 from .normalizer import normalize
@@ -280,10 +280,14 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
         primary_value = line.get("primaryValue")
         if primary_value is None:
             # poe.ninja รู้จักไอเทมแต่ยังไม่มีข้อมูลซื้อขาย — เก็บไว้แต่ mark ว่าไม่มีข้อมูล.
-            result[key] = PriceEntry(0.0, 0.0, has_market_data=False, name=name_map[line_id])
+            result[key] = PriceEntry(0.0, 0.0, has_market_data=False, name=name_map[line_id],
+                                     trade_id=str(line_id))
             continue
-        result[key] = to_entry(float(primary_value), line.get("sparkline"),
-                               line.get("volumePrimaryValue"), name=name_map[line_id])
+        entry = to_entry(float(primary_value), line.get("sparkline"),
+                         line.get("volumePrimaryValue"), name=name_map[line_id])
+        pair = line.get("maxVolumeCurrency")
+        result[key] = replace(entry, trade_id=str(line_id),
+                              pair=pair if isinstance(pair, str) and pair else None)
 
     return result
 

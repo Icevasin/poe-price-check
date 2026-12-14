@@ -19,6 +19,8 @@ rate limiter) เป็นฟังก์ชัน/คลาสบริสุ�
   GET  /api/trade2/data/stats                     -> {result:[{id, entries:[{id, text, type}]}]}
   POST /api/trade2/search/poe2/<league>           -> {id, result:[item ids...], total}
   GET  /api/trade2/fetch/<id,id,...>?query=<id>   -> {result:[{listing:{price:{amount, currency}}}]}
+  GET  /api/trade2/data/static                    -> {result:[{id, entries:[{id, text}]}]}  (id ของ currency)
+  POST /api/trade2/exchange/poe2/<league>         -> Currency Exchange (ดู exchange.py)
 """
 
 from __future__ import annotations
@@ -44,6 +46,9 @@ TRADE_HOST = "https://www.pathofexile.com"
 STATS_URL = f"{TRADE_HOST}/api/trade2/data/stats"
 SEARCH_URL = f"{TRADE_HOST}/api/trade2/search/poe2/{{league}}"
 FETCH_URL = f"{TRADE_HOST}/api/trade2/fetch/{{ids}}?query={{query}}"
+STATIC_URL = f"{TRADE_HOST}/api/trade2/data/static"
+EXCHANGE_URL = f"{TRADE_HOST}/api/trade2/exchange/poe2/{{league}}"
+EXCHANGE_CACHE_SECONDS = 120  # ราคาใน Exchange ขยับเร็ว — cache สั้น ๆ พอกันกดซ้ำ
 
 USER_AGENT = f"PoePriceCheck/{__version__}"
 
@@ -88,6 +93,17 @@ def build_stat_index(obj: dict, groups: tuple[str, ...] = ("explicit",)) -> dict
                 if stat_id not in ids:
                     ids.append(stat_id)
     return {k: tuple(v) for k, v in index.items()}
+
+
+def build_currency_ids(obj: dict) -> dict[str, str]:
+    """/data/static -> {ชื่อ normalize แล้ว: id} ของทุกหมวด (currency, rune, essence, ...)."""
+    ids: dict[str, str] = {}
+    for group in (obj or {}).get("result") or []:
+        for entry in (group or {}).get("entries") or []:
+            text, entry_id = (entry or {}).get("text"), (entry or {}).get("id")
+            if isinstance(text, str) and isinstance(entry_id, str) and entry_id:
+                ids.setdefault(normalize(text), entry_id)
+    return ids
 
 
 def stat_group(stat_ids: tuple[str, ...]) -> dict:
@@ -237,8 +253,11 @@ class TradeClient:
         self._lock = threading.Lock()
         self._search_limit = RateLimiter(clock)
         self._fetch_limit = RateLimiter(clock)
+        self._exchange_limit = RateLimiter(clock)  # Exchange มีโควตาของตัวเอง
         self._stats: dict[str, tuple[str, ...]] | None = None
+        self._currency_ids: dict[str, str] | None = None
         self._cache: dict[str, tuple[float, TradePrice | None]] = {}
+        self._exchange_cache: dict[str, tuple[float, dict]] = {}
 
     def _call(self, limiter: RateLimiter, method: str, url: str, body: dict | None = None) -> dict:
         wait = limiter.wait_time()
@@ -259,6 +278,9 @@ class TradeClient:
                 pass
             limiter.penalize(retry)
             raise TradeError(f"trade ติด rate limit — ลองใหม่ในอีก {retry:.0f} วินาที")
+        if status == 403:
+            raise TradeError("GGG ปฏิเสธคำขอ (HTTP 403) — อาจติดการยืนยันตัวตนของเว็บ "
+                             "ลองเปิดหน้า trade ในเบราว์เซอร์แทน")
         if status != 200:
             raise TradeError(f"trade: HTTP {status}")
         try:
@@ -272,6 +294,28 @@ class TradeClient:
             if self._stats is None:
                 self._stats = build_stat_index(self._call(self._fetch_limit, "GET", STATS_URL))
             return self._stats
+
+    def currency_ids(self) -> dict[str, str]:
+        """ชื่อ currency (normalize แล้ว) -> id ที่ Exchange ใช้ (ดึงครั้งเดียวต่อการเปิดโปรแกรม)."""
+        with self._lock:
+            if self._currency_ids is None:
+                self._currency_ids = build_currency_ids(self._call(self._fetch_limit, "GET", STATIC_URL))
+            return self._currency_ids
+
+    def exchange(self, league: str, have: str, want: str) -> dict:
+        """ถาม Currency Exchange: ใครให้ `want` แลกกับ `have` ของเราบ้าง (เรียงถูกสุดก่อน).
+        คืน JSON ดิบ (parse ใน exchange.py). cache EXCHANGE_CACHE_SECONDS วินาที."""
+        body = {"engine": "new", "sort": {"have": "asc"},
+                "query": {"status": {"option": "online"}, "have": [have], "want": [want]}}
+        key = f"{league}|{have}|{want}"
+        with self._lock:
+            hit = self._exchange_cache.get(key)
+            if hit is not None and self._clock() - hit[0] < EXCHANGE_CACHE_SECONDS:
+                return hit[1]
+            result = self._call(self._exchange_limit, "POST",
+                                EXCHANGE_URL.format(league=urllib.parse.quote(league)), body)
+            self._exchange_cache[key] = (self._clock(), result)
+            return result
 
     def price(self, league: str, query: dict, snapshot: PriceSnapshot) -> TradePrice | None:
         """ราคา median ของรายการที่ถูกสุด (≤ MAX_LISTINGS) สำหรับ query นี้. ไม่มีของขาย -> None."""
