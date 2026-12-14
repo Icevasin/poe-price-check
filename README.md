@@ -112,6 +112,7 @@ py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
 ```
 
 - `--windowed` = ไม่มีหน้าต่าง cmd (log ไปที่ `%LOCALAPPDATA%\PoePriceHelper\log.txt`)
+- สแกน F9 ช้า/ราคาไม่ขึ้น? ดู `%LOCALAPPDATA%\PoePriceHelper\last_scan.txt` — บรรทัดแรกบอกเวลาแต่ละขั้น (จับภาพ / OCR / จับคู่ราคา) และขั้นที่ช้าสุด ตามด้วยสิ่งที่ OCR อ่านได้และจับคู่กับอะไร
 - `--collect-all winrt` = ฝัง Windows OCR binding (จำเป็น ไม่งั้น OCR พังในไฟล์ .exe)
 - build จาก `run.py` (ไม่ใช่ `poe_price/app.py` ตรง ๆ — ไม่งั้น relative import พัง)
 

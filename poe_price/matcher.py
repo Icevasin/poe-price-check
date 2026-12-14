@@ -74,8 +74,13 @@ class MatchResult:
         return self.entry is not None
 
 
-def levenshtein(a: str, b: str) -> int:
-    """edit distance แบบสองแถว (ประหยัดหน่วยความจำ) — ตรงกับต้นฉบับ."""
+def levenshtein(a: str, b: str, max_dist: int | None = None) -> int:
+    """edit distance แบบสองแถว (ประหยัดหน่วยความจำ) — ตรงกับต้นฉบับ.
+
+    max_dist = เพดานที่ยังสนใจ: ถ้าทั้งแถวเกินเพดานแล้ว (ระยะจริงไม่มีทางต่ำกว่านั้น)
+    หยุดทันทีแล้วคืน max_dist + 1 — fuzzy matcher ไม่ต้องคำนวณคู่ที่ยังไงก็แพ้จนจบ."""
+    if max_dist is not None and abs(len(a) - len(b)) > max_dist:
+        return max_dist + 1
     prev = list(range(len(b) + 1))
     curr = [0] * (len(b) + 1)
     for i in range(1, len(a) + 1):
@@ -84,6 +89,8 @@ def levenshtein(a: str, b: str) -> int:
         for j in range(1, len(b) + 1):
             cost = 0 if ai == b[j - 1] else 1
             curr[j] = min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+        if max_dist is not None and min(curr) > max_dist:
+            return max_dist + 1
         prev, curr = curr, prev
     return prev[len(b)]
 
@@ -98,6 +105,7 @@ def best_fuzzy(
     เช็คเฉพาะ key ที่ความยาวต่างจาก name ไม่เกิน ±3 (โดยใช้ index ตามความยาว)
     — ถูกกว่ามากเพราะไม่ต้องวนทุก key และความยาวต่างมากยังไงก็ไม่ใกล้.
     ต้องได้คะแนน "มากกว่า" threshold จริง ๆ ถึงชนะ.
+    คิดระยะแบบมีเพดาน (คะแนนที่ดีที่สุดตอนนั้น) — คู่ที่แพ้แน่ ๆ หยุดคำนวณกลางทาง.
     """
     best: str | None = None
     best_score = threshold
@@ -106,8 +114,10 @@ def best_fuzzy(
         if not keys:
             continue
         for key in keys:
-            dist = levenshtein(name, key)
-            score = 1.0 - dist / max(len(name), len(key))
+            longest = max(len(name), len(key))
+            # ชนะได้ต้อง 1 - dist/longest > best_score  ->  dist < (1 - best_score) * longest
+            dist = levenshtein(name, key, int((1.0 - best_score) * longest))
+            score = 1.0 - dist / longest
             if score > best_score:
                 best_score = score
                 best = key

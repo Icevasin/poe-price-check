@@ -28,6 +28,7 @@ MIN_REFRESH_SECONDS = 60           # ไม่ยิงถี่กว่าน�
 RETRY_SECONDS = 5 * 60             # หมวดที่ดึงพลาด ลองใหม่ใน 5 นาที (ใช้ราคาเดิมไปก่อน)
 CACHE_SLACK_SECONDS = 15           # รอหลัง cache หมดอายุนิดหน่อย ให้ poe.ninja สร้างชุดใหม่ทัน
 DUE_WINDOW_SECONDS = 60            # หมวดที่จะครบกำหนดในอีก <= 60 วิ ดึงไปพร้อมกันเลย
+MATCH_CACHE_MAX = 5000             # จำผล match ได้กี่ข้อความต่อชุดราคา (กันโตไม่หยุด)
 
 
 def refresh_delay(fresh_for: float | None, interval: float = DEFAULT_REFRESH_SECONDS) -> float:
@@ -58,6 +59,9 @@ class PriceRepository:
         self._lock = threading.Lock()
         self._snapshot = _EMPTY
         self._generation = 0
+        # จำผล match ของข้อความที่เคยเจอ (กด F9 ซ้ำหน้าเดิม OCR มักได้ข้อความเดิม)
+        # ผูกกับ snapshot — ได้ราคาชุดใหม่ = เริ่มจำใหม่. MatchResult เป็น frozen ใช้ร่วมกันได้.
+        self._match_cache: tuple[PriceSnapshot, dict[str, MatchResult]] = (_EMPTY, {})
         self._timer: threading.Timer | None = None
         self._on_update: list = []
         # ฉีดได้ในเทสต์ (offline): ตัวดึงแต่ละแบบ + นาฬิกา
@@ -239,8 +243,19 @@ class PriceRepository:
 
     def match(self, name: str) -> MatchResult:
         """จับคู่ชื่อไอเทมเข้ากับราคาแบบ fuzzy: gem -> exact -> prefix -> fuzzy.
-        คืน MatchResult เสมอ (แม้ miss) — ดู .matched(), .entry, .method, .exact."""
-        return resolve(self.snapshot, name)
+        คืน MatchResult เสมอ (แม้ miss) — ดู .matched(), .entry, .method, .exact.
+        ผลถูกจำไว้จนกว่าจะได้ราคาชุดใหม่ (ไม่เกิน MATCH_CACHE_MAX ข้อความ)."""
+        snapshot = self.snapshot
+        owner, cache = self._match_cache
+        if owner is not snapshot:
+            cache = {}
+            self._match_cache = (snapshot, cache)
+        result = cache.get(name)
+        if result is None:
+            result = resolve(snapshot, name)
+            if len(cache) < MATCH_CACHE_MAX:
+                cache[name] = result
+        return result
 
     # ---- context manager ---------------------------------------------------
 

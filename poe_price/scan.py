@@ -226,3 +226,12 @@ def _main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(_main())
+
+
+def timing_text(capture: float, ocr: float, match: float) -> str:
+    """สรุปเวลาแต่ละขั้นของการสแกน (วินาที) เป็นบรรทัดเดียว พร้อมบอกขั้นที่ช้าสุด
+    เช่น "เวลา: จับภาพ 0.04 s · OCR 0.31 s · จับคู่ราคา 0.05 s · รวม 0.40 s (ช้าสุด: OCR)"."""
+    parts = (("จับภาพ", capture), ("OCR", ocr), ("จับคู่ราคา", match))
+    slowest = max(parts, key=lambda p: p[1])[0]
+    body = " · ".join(f"{name} {secs:.2f} s" for name, secs in parts)
+    return f"เวลา: {body} · รวม {capture + ocr + match:.2f} s (ช้าสุด: {slowest})"

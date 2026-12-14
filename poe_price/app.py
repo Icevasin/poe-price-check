@@ -438,23 +438,33 @@ class App:
                 self.queue.put(("status", f"OCR ใช้ไม่ได้: {exc}"))
                 return
         try:
+            import time
+
             from .capture import capture_screen
             from .scan import scan_lines
 
-            rows = scan_lines(self.repo, self._engine.recognize(capture_screen()))
-            self._dump_debug(rows)
+            t0 = time.perf_counter()
+            image = capture_screen()
+            t1 = time.perf_counter()
+            ocr = self._engine.recognize(image)
+            t2 = time.perf_counter()
+            rows = scan_lines(self.repo, ocr)
+            t3 = time.perf_counter()
+            self._dump_debug(rows, timings=(t1 - t0, t2 - t1, t3 - t2))
             self.queue.put(("show", rows))
         except Exception as exc:
             self._busy = False
             self.queue.put(("status", f"สแกนพลาด: {exc}"))
 
-    def _dump_debug(self, rows) -> None:
+    def _dump_debug(self, rows, timings: tuple[float, float, float] | None = None) -> None:
         """เขียนผลสแกนล่าสุดลง last_scan.txt (เขียนทับทุกครั้ง) — ไว้ดูว่า OCR อ่านอะไร
-        และ match อะไร เวลาราคาบางตัวไม่ขึ้น. อยู่ที่ %LOCALAPPDATA%\\PoePriceHelper\\last_scan.txt"""
+        และ match อะไร เวลาราคาบางตัวไม่ขึ้น. อยู่ที่ %LOCALAPPDATA%\\PoePriceHelper\\last_scan.txt
+        timings = เวลา (จับภาพ, OCR, จับคู่ราคา) เป็นวินาที — ไว้ดูว่าช้าตรงไหน."""
         try:
             import os
 
             from .config import data_dir
+            from .scan import timing_text
 
             lines = []
             for r in rows:
@@ -467,8 +477,11 @@ class App:
                 else:
                     tag = "-> MISS"
                 lines.append(f"{r.line.text!r}  {tag}")
+            head = ""
+            if timings is not None:
+                head = timing_text(*timings) + "\n"
             with open(os.path.join(data_dir(), "last_scan.txt"), "w", encoding="utf-8") as f:
-                f.write(f"OCR อ่านได้ {len(rows)} บรรทัด:\n\n" + "\n".join(lines) + "\n")
+                f.write(head + f"OCR อ่านได้ {len(rows)} บรรทัด:\n\n" + "\n".join(lines) + "\n")
         except Exception:
             pass
 
