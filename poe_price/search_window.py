@@ -137,6 +137,7 @@ def open_search(parent: tk.Misc) -> tk.Toplevel:
     for v in variables:
         v.trace_add("write", update)
     update()
+    win.copy_button = copy_btn  # ให้ smoke test กดได้
     win.bind("<Escape>", lambda _e: win.destroy())
     win.bind("<Return>", lambda _e: copy() if copy_btn.instate(["!disabled"]) else None)
     return win

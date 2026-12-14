@@ -111,11 +111,11 @@ def main() -> int:
 
     search_win = open_search(root)
     root.update()
-    search_win.event_generate("<Return>")
+    search_win.copy_button.invoke()
     root.update()
     try:
         copied = root.clipboard_get()
-        assert copied.strip(), "คัดลอกข้อความค้นหาไม่ได้"
+        assert copied.strip() == "tier", f"คัดลอกข้อความค้นหาไม่ได้: {copied[:40]!r}"
         assert parse_item_text(copied) is None, "ข้อความค้นหาถูกมองเป็นไอเทม"
     except TclError as exc:
         print(f"SKIP search clipboard: {exc}")
