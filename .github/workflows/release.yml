@@ -42,6 +42,9 @@ jobs:
 
       - name: Run tests
         run: python -m unittest discover -s tests -v
+        env:
+          # stdout ที่ถูก pipe บน runner เป็น cp1252 — print ภาษาไทยในโค้ดจะพัง (แอปจริงตั้ง utf-8 เองแล้ว)
+          PYTHONIOENCODING: utf-8
 
       # สูตรเดียวกับ build-onedir.bat — ถ้าแก้ build-onedir.bat ต้องแก้ตรงนี้ให้ตรงกันด้วย
       - name: Build (PyInstaller onedir)
