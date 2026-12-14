@@ -90,11 +90,11 @@ py run.py
 
 ```bash
 # เช็คราคาในเทอร์มินัลล้วน (ไม่ต้องเปิด overlay)
-py -m poe_price "Forbidden Rites" -s "Divine Orb"
-py -m poe_price "Forbidden Rites" --top 20          # โชว์ 20 อันดับแพงสุด
+py -m poe_price "Conquerors of Wraeclast" -s "Divine Orb"
+py -m poe_price "Conquerors of Wraeclast" --top 20          # โชว์ 20 อันดับแพงสุด
 
 # จับภาพหน้าจอ -> อ่านราคา แสดงใน terminal
-py -m poe_price.scan "Forbidden Rites"
+py -m poe_price.scan "Conquerors of Wraeclast"
 
 # ทดสอบว่า OCR ใช้ได้
 py run.py --selftest        # ต้องขึ้น "SELFTEST OK"
@@ -140,7 +140,7 @@ py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
 ต้องกด refresh เองเฉพาะตอน: status ขึ้น **"ดึงราคาไม่ได้"** (เน็ตมีปัญหาตอนเปิด) หรืออยาก
 ได้ราคาล่าสุดทันทีไม่รอ 30 นาที → กด **F8 → "ดึงราคาใหม่ตอนนี้"** → กด F9 อ่านใหม่
 
-**ลีก:** ดีฟอลต์ "Forbidden Rites". ลีกเปลี่ยนเมื่อไหร่ ไปเลือกในหน้า Settings (F8) ได้เลย
+**ลีก:** ดีฟอลต์ "Conquerors of Wraeclast". ลีกเปลี่ยนเมื่อไหร่ ไปเลือกในหน้า Settings (F8) ได้เลย
 **ไม่ต้องโหลดโปรแกรมใหม่** — รายชื่อลีกในดรอปดาวน์ดึงจาก poe.ninja อัตโนมัติ
 (พิมพ์ชื่อเองก็ยังได้ ถ้าอยากใส่ลีกที่ไม่อยู่ในรายการ)
 
@@ -184,7 +184,7 @@ tests/           เทสต์ offline (ไม่ยิงเน็ต/ไม�
 ```python
 from poe_price import PriceRepository
 
-repo = PriceRepository(league="Forbidden Rites")
+repo = PriceRepository(league="Conquerors of Wraeclast")
 repo.fetch()
 entry = repo.get("Divine Orb")          # exact -> PriceEntry | None
 result = repo.match("divlne orb")       # fuzzy: ทนชื่อเพี้ยน (สำหรับ OCR)

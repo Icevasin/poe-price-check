@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     parser = argparse.ArgumentParser(prog="poe_price", description="PoE2 price helper (poe.ninja)")
-    parser.add_argument("league", nargs="?", default="Forbidden Rites", help='ชื่อลีก (ดีฟอลต์ "Forbidden Rites")')
+    parser.add_argument("league", nargs="?", default="Conquerors of Wraeclast", help='ชื่อลีก (ดีฟอลต์ "Conquerors of Wraeclast")')
     parser.add_argument("--search", "-s", metavar="NAME", help="ค้นราคาไอเทมตามชื่อ")
     parser.add_argument("--top", "-n", type=int, default=15, help="โชว์ N อันดับแพงสุด (ดีฟอลต์ 15)")
     args = parser.parse_args(argv)
