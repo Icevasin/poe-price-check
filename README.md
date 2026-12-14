@@ -151,7 +151,19 @@ Idols · Runes · Expedition · **Verisium** (รวม Alloy) · **Omens** · *
 **Breach Catalysts** · **Liquid Emotions**
 
 > ของในหมวดพวกนี้ ถ้า OCR อ่านชื่อออก = เช็คราคาได้
-> **ยังไม่รองรับ:** Unique items, Tablets, Atziri's Temple, เจมตัด (Gems) — ใช้ API คนละ endpoint
+
+### Unique และ Tablet
+
+**Unique:** Weapons · Armours · Accessories · Jewels · Flasks · Charms · Unique Tablets
+**Precursor Tablets:** แยกราคาตาม rarity (Normal / Magic / Rare)
+
+- unique ชื่อเดียวมีได้หลาย base ราคาต่างกันมาก (เช่น Treefingers ปกติ ~0.3 div แต่แบบ
+  Runemastered ~60 div) — ถ้า OCR เห็นบรรทัด base ใต้ชื่อ (หัว tooltip) จะปักราคาตาม base ให้
+  ถ้าไม่เห็น จะใช้แบบที่ลงขายมากสุดแล้วขึ้น **~** นำหน้า (= ราคาประมาณ, สีอ่อนลง)
+- ขึ้น **~** ด้วยถ้าของลงขายบน poe.ninja น้อยกว่า 3 ชิ้น (ราคาเชื่อถือได้น้อย)
+- tablet ที่เห็นแค่ชื่อ base (บอก rarity ไม่ได้) โชว์เป็น **ช่วงราคา** เช่น `0.17–0.46`;
+  ชื่อแบบ magic (มีคำนำหน้า/ต่อท้าย) โชว์ราคา Magic
+- ไม่รวมของ corrupted · **ยังไม่รองรับ:** Atziri's Temple, เจมตัด (Gems), ของ rare ทั่วไป
 
 ---
 
@@ -205,8 +217,16 @@ py -m unittest discover -s tests -v
 ดึง 14 หมวด (type ภายในบางตัวไม่ตรง slug): `Currency`, `Fragments`, `UncutGems`,
 `LineageSupportGems`, `Essences`, `SoulCores`, `Idols`, `Runes`, `Expedition`,
 `Verisium`, `Ritual`, `Abyss`, `Breach`, `Delirium`. ราคาแปลงเป็น divine /
-exalted / chaos ผ่าน `core.rates`. การจับคู่ชื่อ: gem (ปักหมุดชนิด+เลเวล) → exact →
-prefix (≥10 ตัว) → fuzzy Levenshtein (>0.84) + แก้ OCR อ่านเลขเพี้ยน (1↔l/I) ใน parse_quantity
+exalted / chaos ผ่าน `core.rates`.
+
+ของแบบชิ้นใช้ `GET https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=<ลีก>&type=<หมวด>`
+(`UniqueWeapons`, `UniqueArmours`, `UniqueAccessories`, `UniqueJewels`, `UniqueFlasks`,
+`UniqueCharms`, `UniqueTablets`, `PrecursorTablets`) — `core.rates` แบบเดียวกัน.
+
+การจับคู่ชื่อ: gem (ปักหมุดชนิด+เลเวล) → exact (currency) → unique (ชื่อ / ชื่อ+base,
+เลือก variant) → precursor tablet (base ล้วน = ช่วงราคา, magic = ราคา Magic) →
+prefix (≥10 ตัว) → fuzzy Levenshtein (>0.84; unique ต้อง ≥8 ตัวและ >0.88) +
+แก้ OCR อ่านเลขเพี้ยน (1↔l/I) ใน parse_quantity
 
 ---
 

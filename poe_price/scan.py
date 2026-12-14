@@ -14,7 +14,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-from .matcher import MatchResult
+from .matcher import MatchResult, pick_unique_variant, resolve
 from .ocr.base import OcrEngine, OcrLine, OcrResult
 from .repository import PriceRepository
 
@@ -71,6 +71,39 @@ class ScanRow:
             return self.total_chaos
         return self.total_divine
 
+    def price_text(self, unit: str) -> str:
+        """ข้อความราคาบนป้าย: "2x 5.6", ช่วง "0.17–0.46", ประมาณ "~0.32"."""
+        return format_price(self.result, unit, self.quantity)
+
+
+def entry_value(entry, unit: str) -> float:
+    """ค่าของ PriceEntry ตามหน่วย 'divine' | 'exalted' | 'chaos'."""
+    if unit == "exalted":
+        return entry.exalted_value
+    if unit == "chaos":
+        return entry.chaos_value
+    return entry.divine_value
+
+
+def _num(value: float, sig: int) -> str:
+    """ตัวเลขสั้น ๆ: ทศนิยมตาม sig แต่ค่าหลักพันขึ้นไปโชว์เป็นจำนวนเต็ม (ไม่ใช่ 1.949e+04)."""
+    if abs(value) >= 10 ** sig:
+        return f"{value:.0f}"
+    return f"{value:.{sig}g}"
+
+
+def format_price(result: MatchResult, unit: str, quantity: int = 1) -> str:
+    """ราคาของ MatchResult เป็นข้อความสั้น ๆ (ไม่รวมชื่อหน่วย — overlay วาดไอคอนเอง)."""
+    if result.entry is None:
+        return "?"
+    qty = f"{quantity}x " if quantity > 1 else ""
+    low = entry_value(result.entry, unit) * quantity
+    if result.high is not None:
+        high = entry_value(result.high, unit) * quantity
+        return f"{qty}{_num(low, 3)}–{_num(high, 3)}"
+    mark = "~" if result.approx else ""
+    return f"{qty}{mark}{_num(low, 4)}"
+
 
 def scan_lines(repo: PriceRepository, ocr: OcrResult) -> list[ScanRow]:
     """จับคู่ทุกบรรทัด OCR เข้ากับราคา (ฟังก์ชันบริสุทธิ์ — ไม่แตะหน้าจอ)."""
@@ -78,7 +111,45 @@ def scan_lines(repo: PriceRepository, ocr: OcrResult) -> list[ScanRow]:
     for line in ocr.lines:
         qty, name = parse_quantity(line.text)
         rows.append(ScanRow(line=line, quantity=qty, result=repo.match(name)))
-    return rows
+    return _pin_unique_bases(repo, rows)
+
+
+def _line_below(lines: list[OcrLine], i: int) -> int | None:
+    """index ของบรรทัดที่อยู่ "ใต้" บรรทัด i ติดกัน (แบบหัว tooltip: ชื่อ แล้ว base) หรือ None."""
+    x, y, w, h = lines[i].bbox
+    cx, bottom = x + w / 2, y + h
+    best, best_gap = None, h * 1.2
+    for j, other in enumerate(lines):
+        if j == i:
+            continue
+        ox, oy, ow, oh = other.bbox
+        gap = oy - bottom
+        if -h * 0.3 <= gap <= best_gap and abs((ox + ow / 2) - cx) <= max(w, ow) / 2:
+            best, best_gap = j, gap
+    return best
+
+
+def _pin_unique_bases(repo: PriceRepository, rows: list[ScanRow]) -> list[ScanRow]:
+    """unique ที่มีหลาย base: ถ้าบรรทัดถัดลงไปคือ base ของมัน (หัว tooltip / label ของ unique)
+    -> ปักราคา variant นั้น แล้วล้างผลของบรรทัด base (กันโชว์ราคาซ้ำ เช่น tablet base)."""
+    lines = [r.line for r in rows]
+    uniques = repo.snapshot.uniques
+    out = list(rows)
+    for i, row in enumerate(rows):
+        res = row.result
+        if res.item is None or res.key not in uniques:
+            continue
+        j = _line_below(lines, i)
+        if j is None:
+            continue
+        picked = pick_unique_variant(uniques[res.key], lines[j].text)
+        if picked is None:
+            continue
+        pinned = resolve(repo.snapshot, res.key, base=lines[j].text)
+        if pinned.item is not None:
+            out[i] = ScanRow(line=row.line, quantity=row.quantity, result=pinned)
+            out[j] = ScanRow(line=lines[j], quantity=1, result=MatchResult(None, None, method="base"))
+    return out
 
 
 def scan_region(
@@ -132,9 +203,11 @@ def _main(argv: list[str] | None = None) -> int:
             e = r.result.entry
             qty = f"{r.quantity}x " if r.quantity > 1 else ""
             tag = "" if r.result.method == "exact" else f" [{r.result.method}]"
+            if r.result.item is not None and r.result.item.base_type:
+                tag += f" ({r.result.item.base_type})"
             if e.has_market_data:
                 total_div += r.total_divine
-                print(f"  @({int(x):>4},{int(y):>4})  {r.total_divine:>9.4g} div  "
+                print(f"  @({int(x):>4},{int(y):>4})  {r.price_text('divine'):>9} div  "
                       f"{qty}{r.result.key}{tag}")
             else:
                 print(f"  @({int(x):>4},{int(y):>4})  {'?':>9}      {qty}{r.result.key} (ไม่มีข้อมูลซื้อขาย)")

@@ -53,10 +53,18 @@ def main(argv: list[str] | None = None) -> int:
             how = f'  [prefix -> "{result.key}"]'
         elif result.method == "gem":
             how = f'  [gem -> "{result.key}"]'
+        if result.item is not None:
+            it = result.item
+            how += f"  [{it.category}: {it.name} / {it.base_type}"
+            how += f" / {it.variant}" if it.variant else ""
+            how += f", ลงขาย {it.listings}]"
         if not entry.has_market_data:
             print(f'"{args.search}": รู้จักไอเทม แต่ยังไม่มีข้อมูลซื้อขาย{how}')
             return 0
-        print(f'"{args.search}":  {entry.divine_value:.4g} divine  ({entry.exalted_value:g} exalted){how}')
+        from .scan import format_price
+
+        print(f'"{args.search}":  {format_price(result, "divine")} divine  '
+              f'({format_price(result, "exalted")} exalted){how}')
         return 0
 
     priced = [(k, e) for k, e in snapshot.prices.items() if e.has_market_data]

@@ -17,7 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .models import PriceEntry
+from .models import ItemPrice, PriceEntry
 from .normalizer import normalize
 
 BASE_URL = "https://poe.ninja/poe2/api/economy/exchange/current/overview"
@@ -40,8 +40,18 @@ EXCHANGE_TYPES: tuple[str, ...] = (
     "Ritual", "Abyss", "Breach", "Delirium",
 )
 
-# หมวดที่ไม่ดึง: Unique* (weapons/armours/.../relics), UniqueTablets, PrecursorTablets
-# — ใช้ item overview แยก + ตีราคาด้วยชื่ออย่างเดียวไม่แม่น (หลาย variant) + ชื่อยาวเสี่ยง fuzzy ผิด.
+# ของแบบ "ชิ้น" (unique / tablet) ใช้อีก endpoint: stash item overview. รูปร่าง JSON ต่างจาก
+# exchange (ชื่อ/base/variant อยู่ใน lines เลย) แต่ core.rates เหมือนกัน. ชื่อ unique ซ้ำกันได้
+# หลาย base จึงเก็บแยกเป็น ItemPrice ทุก variant แล้วให้ matcher เลือกเอง (ดู matcher.resolve_unique).
+ITEM_URL = "https://poe.ninja/poe2/api/economy/stash/current/item/overview"
+UNIQUE_TYPES: tuple[str, ...] = (
+    "UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueJewels",
+    "UniqueFlasks", "UniqueCharms", "UniqueTablets",
+)
+# precursor tablet ราคาแยกตาม rarity (variant Normal/Magic/Rare) — เก็บแยกจาก unique
+TABLET_TYPE = "PrecursorTablets"
+ITEM_TYPES: tuple[str, ...] = (*UNIQUE_TYPES, TABLET_TYPE)
+# ไม่ดึง UniqueRelics: ตอนนี้ poe.ninja ตอบ error สำหรับ PoE2 (ไม่มีหมวดนี้แล้ว)
 
 # poe.ninja กรอง bot ด้วย User-Agent/Referer — เลียนแบบ browser ปกติ.
 _USER_AGENT = (
@@ -67,17 +77,50 @@ def build_request(league: str, exchange_type: str) -> urllib.request.Request:
     return urllib.request.Request(url, headers=headers)
 
 
-def fetch_type(league: str, exchange_type: str, timeout: float = 30.0) -> dict[str, PriceEntry]:
-    """ดึงและ parse ราคา 1 หมวด. ถ้า fail จะ raise PriceFetchError."""
-    req = build_request(league, exchange_type)
+def _read(req: urllib.request.Request, what: str, timeout: float) -> str:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
+            return resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        raise PriceFetchError(f"{exchange_type}: HTTP {exc.code}") from exc
+        raise PriceFetchError(f"{what}: HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
-        raise PriceFetchError(f"{exchange_type}: {exc}") from exc
+        raise PriceFetchError(f"{what}: {exc}") from exc
+
+
+def fetch_type(league: str, exchange_type: str, timeout: float = 30.0) -> dict[str, PriceEntry]:
+    """ดึงและ parse ราคา 1 หมวด. ถ้า fail จะ raise PriceFetchError."""
+    raw = _read(build_request(league, exchange_type), exchange_type, timeout)
     return parse_response(raw)
+
+
+def _kebab(pascal: str) -> str:
+    """UniqueArmours -> unique-armours (slug บน URL ของ poe.ninja ใช้ใส่ Referer)."""
+    out = []
+    for i, ch in enumerate(pascal):
+        if ch.isupper() and i:
+            out.append("-")
+        out.append(ch.lower())
+    return "".join(out)
+
+
+def build_item_request(league: str, item_type: str) -> urllib.request.Request:
+    slug = league.replace(" ", "").lower()
+    query = urllib.parse.urlencode({"league": league, "type": item_type})
+    headers = {
+        "User-Agent": _USER_AGENT,
+        "Referer": f"https://poe.ninja/poe2/economy/{slug}/{_kebab(item_type)}",
+        "Accept": "application/json",
+    }
+    return urllib.request.Request(f"{ITEM_URL}?{query}", headers=headers)
+
+
+def fetch_item_type(league: str, item_type: str, timeout: float = 30.0) -> list[ItemPrice]:
+    """ดึงและ parse ราคาของแบบชิ้น (unique/tablet) 1 หมวด. fail จะ raise PriceFetchError."""
+    raw = _read(build_item_request(league, item_type), item_type, timeout)
+    try:
+        return parse_item_response(raw, item_type)
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise PriceFetchError(f"{item_type}: {exc}") from exc
 
 
 def fetch_league_index(timeout: float = 10.0) -> tuple[list[str], list[str]]:
@@ -165,14 +208,7 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
         if item_id is not None and name is not None:
             name_map[item_id] = name
 
-    # rates[x] = กี่ x เท่ากับ 1 หน่วยของ primary. ถ้า primary คือ divine/exalted เอง
-    # rate ของมันคือ 1 โดยปริยาย (และมักไม่อยู่ใน rates).
-    core = obj.get("core") or {}
-    primary = core.get("primary") or "divine"
-    rates = core.get("rates") or {}
-    divine_per_primary = 1.0 if primary == "divine" else float(rates.get("divine") or 0.0)
-    exalted_per_primary = 1.0 if primary == "exalted" else float(rates.get("exalted") or 1.0)
-    chaos_per_primary = 1.0 if primary == "chaos" else float(rates.get("chaos") or 0.0)
+    to_entry = _entry_maker(obj)
 
     for line in obj.get("lines") or []:
         line_id = line.get("id")
@@ -186,10 +222,51 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
             # poe.ninja รู้จักไอเทมแต่ยังไม่มีข้อมูลซื้อขาย — เก็บไว้แต่ mark ว่าไม่มีข้อมูล.
             result[key] = PriceEntry(0.0, 0.0, has_market_data=False)
             continue
-        primary_value = float(primary_value)
-        divine_value = primary_value * divine_per_primary
-        exalted_value = round(primary_value * exalted_per_primary, 1)
-        chaos_value = round(primary_value * chaos_per_primary, 1)
-        result[key] = PriceEntry(divine_value, exalted_value, chaos_value)
+        result[key] = to_entry(float(primary_value))
 
     return result
+
+
+def _entry_maker(obj: dict):
+    """คืนฟังก์ชัน primaryValue -> PriceEntry ตาม core.rates ของ response นั้น
+    (exchange กับ item overview ใช้ core รูปแบบเดียวกัน).
+
+    rates[x] = กี่ x เท่ากับ 1 หน่วยของ primary. ถ้า primary คือ divine/exalted เอง
+    rate ของมันคือ 1 โดยปริยาย (และมักไม่อยู่ใน rates)."""
+    core = obj.get("core") or {}
+    primary = core.get("primary") or "divine"
+    rates = core.get("rates") or {}
+    divine_per_primary = 1.0 if primary == "divine" else float(rates.get("divine") or 0.0)
+    exalted_per_primary = 1.0 if primary == "exalted" else float(rates.get("exalted") or 1.0)
+    chaos_per_primary = 1.0 if primary == "chaos" else float(rates.get("chaos") or 0.0)
+
+    def to_entry(primary_value: float) -> PriceEntry:
+        return PriceEntry(
+            primary_value * divine_per_primary,
+            round(primary_value * exalted_per_primary, 1),
+            round(primary_value * chaos_per_primary, 1),
+        )
+
+    return to_entry
+
+
+def parse_item_response(raw: str, category: str = "") -> list[ItemPrice]:
+    """แปลง JSON ของ stash item overview -> list ของ ItemPrice (ฟังก์ชันบริสุทธิ์ เทสต์ offline ได้).
+    ข้ามแถวที่ไม่มีชื่อ/ไม่มีราคา. ไม่รวมของ corrupted (ราคาคนละตลาดกับของปกติ)."""
+    obj = json.loads(raw)
+    to_entry = _entry_maker(obj)
+    items: list[ItemPrice] = []
+    for line in obj.get("lines") or []:
+        name = line.get("name")
+        value = line.get("primaryValue")
+        if not isinstance(name, str) or not name or value is None or line.get("corrupted"):
+            continue
+        items.append(ItemPrice(
+            name=name,
+            base_type=line.get("baseType") or "",
+            entry=to_entry(float(value)),
+            listings=int(line.get("listingCount") or 0),
+            variant=line.get("variant") or None,
+            category=category,
+        ))
+    return items

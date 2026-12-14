@@ -33,7 +33,7 @@ Release: bump `__version__` in `poe_price/__init__.py`, update `.github/whats-ne
 
 Two strictly separated layers:
 
-1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 14 categories from the poe.ninja PoE2 exchange API, normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + 30-min auto-refresh + `get`/`match`). Keep this layer dependency-free.
+1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 14 categories from the poe.ninja PoE2 exchange API plus uniques/precursor tablets from the stash item-overview API (`ItemPrice`, indexed in `PriceSnapshot.uniques`/`.tablets`), normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + 30-min auto-refresh + `get`/`match`). Keep this layer dependency-free.
 2. **Windows layer** — screen capture via raw ctypes/GDI (`capture.py`), OCR via the official Microsoft `winrt-*` bindings (`ocr/`, pluggable engine behind `ocr/base.py`), overlay via tkinter + ctypes window styles (`overlay.py`), global hotkeys via `RegisterHotKey` (`hotkeys.py`). `scan.py` chains capture → OCR → match. `app.py` wires everything.
 
 The only third-party deps in the whole project are the `winrt-*` OCR bindings.
@@ -43,7 +43,7 @@ The only third-party deps in the whole project are the `winrt-*` OCR bindings.
 - **Threading:** tkinter lives on the main thread ONLY. Hotkey/worker threads communicate back exclusively through a `queue.Queue` that Tk polls with `root.after`. Never touch Tk objects from another thread.
 - **DPI:** `set_dpi_aware()` must be called **before** creating Tk (done in `App.__init__`), otherwise capture/overlay coordinates diverge on scaled displays.
 - **Overlay window styles:** `WS_EX_TRANSPARENT` (click-through) + `WS_EX_NOACTIVATE` (never steals focus from the game) are load-bearing safety properties documented in SECURITY.md — don't remove them.
-- **Matching order:** gem (type+level pinned) → exact → prefix (≥10 chars) → fuzzy Levenshtein (>0.84), plus OCR digit-confusion fixes (1↔l/I) in `parse_quantity`. Tests in `tests/` encode this behavior.
+- **Matching order:** gem (type+level pinned) → exact (currency) → unique (name or name+base; picks variant, `approx` when ambiguous/low listings) → precursor tablet (bare base = price range, magic name = Magic) → prefix (≥10 chars) → fuzzy Levenshtein (>0.84; uniques need ≥8 chars and >0.88), plus OCR digit-confusion fixes (1↔l/I) in `parse_quantity`. `scan._pin_unique_bases` pins a unique's variant from the base line under it. Tests in `tests/` encode this behavior.
 
 ### Security posture (from SECURITY.md — preserve it)
 

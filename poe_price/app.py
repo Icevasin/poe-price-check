@@ -358,10 +358,10 @@ class App:
                 if not e.has_market_data:
                     items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
                     continue
-                value = r.total(unit)
-                qty = f"{r.quantity}x " if r.quantity > 1 else ""
-                # text = ตัวเลขล้วน, unit = ไว้ให้ overlay เลือกไอคอน (ไม่โชว์เป็นตัวอักษร)
-                items.append(OverlayItem(x, y, f"{qty}{value:.4g}", unit=unit))
+                # text = ตัวเลขล้วน (ช่วง/~ สำหรับ unique-tablet), unit = ไว้ให้ overlay เลือกไอคอน
+                # ราคาประมาณใช้สีอ่อนลง ให้รู้ว่าไม่ชัวร์
+                color = "#e8d9a8" if (r.result.approx or r.result.high) else "#ffd56b"
+                items.append(OverlayItem(x, y, r.price_text(unit), unit=unit, color=color))
             elif r.result.is_gem:
                 items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
         return items
