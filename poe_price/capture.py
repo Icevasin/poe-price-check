@@ -60,6 +60,8 @@ _user32.GetDC.restype = wintypes.HDC
 _user32.GetDC.argtypes = [wintypes.HWND]
 _user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
 _user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+_user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 
 
 def set_dpi_aware() -> None:
@@ -78,6 +80,17 @@ def set_dpi_aware() -> None:
 def screen_size() -> tuple[int, int]:
     """ขนาดจอหลัก (พิกเซลจริงหลังตั้ง DPI aware แล้ว)."""
     return _user32.GetSystemMetrics(0), _user32.GetSystemMetrics(1)
+
+
+def foreground_title() -> str:
+    """ชื่อหน้าต่างที่อยู่หน้าสุดตอนนี้ (ใช้แค่เช็คว่าเกมอยู่หน้าจอไหม ก่อนสแกนอัตโนมัติ).
+    อ่านอย่างเดียวผ่าน user32 — ไม่แตะ process ของเกม."""
+    hwnd = _user32.GetForegroundWindow()
+    if not hwnd:
+        return ""
+    buf = ctypes.create_unicode_buffer(256)
+    _user32.GetWindowTextW(hwnd, buf, len(buf))
+    return buf.value
 
 
 @dataclass(frozen=True, slots=True)

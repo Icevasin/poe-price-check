@@ -83,8 +83,17 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("•  “💱 ราคาซื้อขายจริง” = ราคาที่ซื้อ/ขายได้ทันทีใน Currency Exchange ของเกม + ส่วนต่าง", "bul")
     add("ต้องติ๊ก “ใช้ Trade ของ pathofexile.com” ก่อน", "dim")
 
+    add("ค้นหา stash (waystone)", "h")
+    add("F8 → “🔎 ค้นหา stash” — ตั้ง tier / ค่าขั้นต่ำ / mod ที่ห้ามมี แล้วกด “คัดลอก” "
+        "→ ในเกมกด Ctrl+F ที่ stash แล้ววาง")
+    add("โปรแกรมแค่คัดลอกข้อความ ไม่วางเข้าเกมให้ · เกมภาษาอังกฤษเท่านั้น", "dim")
+
+    add("สแกนอัตโนมัติ (ทดลอง)", "h")
+    add("ติ๊กในหน้าตั้งค่า → F9 จะเป็นปุ่มเปิด/ปิดโหมดที่สแกนใหม่เองเมื่อจอเปลี่ยนแล้วนิ่ง")
+    add("ทำงานเฉพาะตอนเกมอยู่หน้าสุด · ระหว่างเดินไม่สแกน · ป้ายตามหลังจอ ~1–2 วินาที", "dim")
+
     add("ปุ่มลัด", "h")
-    _key_line(txt, "F9", "แสดง / ซ่อนราคา")
+    _key_line(txt, "F9", "แสดง / ซ่อนราคา (หรือเปิด/ปิดสแกนอัตโนมัติ)")
     _key_line(txt, "F6", "สลับหน่วยเงิน (divine / exalted / chaos)")
     _key_line(txt, "F8", "เปิดหน้าตั้งค่า")
     _key_line(txt, "Ctrl+C", "บนไอเทมในเกม = ราคาชิ้นนั้น")
@@ -145,6 +154,15 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
 
         ttk.Button(top, text="📈  ตลาด & เทรดสมมติ", command=market
                    ).pack(side="left", fill="x", expand=True, padx=(10, 0))
+
+    def stash_search() -> None:
+        from .search_window import open_search
+
+        win.destroy()  # ปิดหน้าตั้งค่า (grab) ก่อน หน้าค้นหาจะได้คลิกได้
+        open_search(parent)
+
+    ttk.Button(top, text="🔎  ค้นหา stash", command=stash_search
+               ).pack(side="left", fill="x", expand=True, padx=(10, 0))
 
     def section(title: str) -> ttk.Frame:
         inner = theme.card(frm, title)
@@ -219,6 +237,13 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     ttk.Label(box, text="ราคาราย mod ของ Tablet + ราคาซื้อขายจริงใน Currency Exchange\n"
                         "ถามเฉพาะตอนคุณกดเอง · อ่านอย่างเดียว ไม่ส่งคำสั่งซื้อขาย",
               style="Dim.Card.TLabel", justify="left").grid(row=3, column=0, columnspan=3,
+                                                             sticky="w", padx=(26, 0), pady=(0, 8))
+    auto_var = tk.BooleanVar(value=config.auto_scan)
+    ttk.Checkbutton(box, text="สแกนอัตโนมัติ (ทดลอง)", variable=auto_var,
+                    style="Card.TCheckbutton").grid(row=4, column=0, columnspan=3, sticky="w")
+    ttk.Label(box, text=f"{config.toggle_key} = เปิด/ปิดโหมดนี้ · สแกนใหม่เองเมื่อจอเปลี่ยนแล้วนิ่ง\n"
+                        "ทำงานเฉพาะตอนเกมอยู่หน้าสุด · กินเครื่องมากกว่ากด F9 เอง",
+              style="Dim.Card.TLabel", justify="left").grid(row=5, column=0, columnspan=3,
                                                              sticky="w", padx=(26, 0))
 
     msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground=theme.DOWN)
@@ -240,6 +265,7 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
             "window_alpha": int(float(alpha_var.get())),
             "clipboard_watch": bool(clip_var.get()),
             "trade_lookup": bool(trade_var.get()),
+            "auto_scan": bool(auto_var.get()),
         }
         win.destroy()
         on_save(result)

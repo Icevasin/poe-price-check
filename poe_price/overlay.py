@@ -178,10 +178,17 @@ class Overlay:
         )
 
     def render(self, items: list[OverlayItem]) -> None:
-        """ลบของเก่าแล้ววาดใหม่ทั้งหมด. เรียกจาก Tk thread เท่านั้น."""
-        self.canvas.delete("all")
+        """ลบป้ายเก่าแล้ววาดใหม่ทั้งหมด (popup Ctrl+C ที่โชว์อยู่ไม่ถูกลบ). เรียกจาก Tk thread เท่านั้น."""
+        self.clear_labels()
         for i, it in enumerate(items):
             self._draw_item(i, it)
+        self.canvas.tag_raise("quote")
+
+    def clear_labels(self) -> None:
+        """ลบป้ายราคา/แผงข่าวลือทั้งหมด แต่เก็บ popup Ctrl+C (tag "quote") ไว้."""
+        for item in self.canvas.find_all():
+            if "quote" not in self.canvas.gettags(item):
+                self.canvas.delete(item)
 
     def _draw_item(self, index: int, it: OverlayItem) -> None:
         tag = f"it{index}"

@@ -116,7 +116,20 @@ def scan_lines(repo: PriceRepository, ocr: OcrResult) -> list[ScanRow]:
     for line in ocr.lines:
         qty, name = parse_quantity(line.text)
         rows.append(ScanRow(line=line, quantity=qty, result=repo.match(name)))
-    return _pin_unique_bases(repo, rows)
+    return _skip_tooltips(_pin_unique_bases(repo, rows))
+
+
+def _skip_tooltips(rows: list[ScanRow]) -> list[ScanRow]:
+    """ล้างผลของบรรทัดใน tooltip (ยกเว้นหัว) และบรรทัดที่ tooltip บัง/ตัดครึ่ง — ดู tooltip.py.
+    ผลที่ล้างแล้วมี method "tooltip" (last_scan.txt บอกว่าข้ามเพราะอะไร)."""
+    from .tooltip import hidden_lines
+
+    hidden = hidden_lines([r.line for r in rows])
+    if not hidden:
+        return rows
+    skipped = MatchResult(None, None, method="tooltip")
+    return [ScanRow(line=r.line, quantity=r.quantity, result=skipped) if i in hidden else r
+            for i, r in enumerate(rows)]
 
 
 def _line_below(lines: list[OcrLine], i: int) -> int | None:

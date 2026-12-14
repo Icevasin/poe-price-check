@@ -5,6 +5,7 @@
   - HotkeyListener   : F9 แสดง/ซ่อนราคา, F6 สลับหน่วยเงิน (สองปุ่มนี้เปลี่ยนได้ใน Settings),
                        F8 เปิดหน้าตั้งค่า, Ctrl+Alt+Q ออก
   - one-shot scan    : กด F9 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
+  - auto scan        : (ตัวเลือก ปิดไว้ก่อน) F9 = เปิด/ปิดโหมดเหลือบดูจอ -> สแกนใหม่เมื่อจอเปลี่ยนแล้วนิ่ง
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
   - Ctrl+C mode      : ผู้เล่นกด Ctrl+C บนไอเทม (ฟีเจอร์ของเกม) -> อ่าน clipboard -> popup ราคาข้างเมาส์
 
@@ -70,6 +71,14 @@ class App:
         self._quote_hide = None         # id ของ root.after ที่จะซ่อน popup
         self._quote_token = 0           # เพิ่มทุกครั้งที่กด Ctrl+C — ผล trade ของชิ้นเก่าจะถูกทิ้ง
         self._trade = None              # TradeClient (สร้างเมื่อใช้ครั้งแรก; เก็บ cache/rate limit ไว้)
+        # สแกนอัตโนมัติ — _auto_policy/_auto_key/_auto_paused ใช้บน worker thread เท่านั้น
+        # (worker รันทีละตัวเพราะมี _busy กัน) ส่วน _auto_on/_auto_gen ใช้บน Tk thread
+        self._auto_on = False
+        self._auto_gen = 0              # เพิ่มทุกครั้งที่เปิด/ปิด — ผลของรอบเก่าจะถูกทิ้ง
+        self._auto_policy = None
+        self._auto_key = None
+        self._auto_paused = False
+        self._auto_glance = 0.5         # วินาทีถึงการเหลือบครั้งถัดไป (ปรับตามความเร็วเครื่อง)
 
     # ---- lifecycle ---------------------------------------------------------
 
@@ -183,6 +192,8 @@ class App:
                     self._last_rows = payload
                     self._render_rows()
                     self._showing = True
+                elif action == "auto":
+                    self._on_auto_result(*payload)
                 elif action == "status":
                     self._status(payload)
                 elif action == "leagues":
@@ -205,6 +216,9 @@ class App:
     # ---- actions -----------------------------------------------------------
 
     def _toggle(self) -> None:
+        if self.config.auto_scan or self._auto_on:
+            self._set_auto(not self._auto_on)
+            return
         # toggle one-shot: โชว์อยู่ -> ซ่อน. ไม่งั้น -> สแกนทั้งจอ "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
         if self._showing:
             self.overlay.clear()
@@ -383,7 +397,10 @@ class App:
         c.window_alpha = new["window_alpha"]
         c.clipboard_watch = new.get("clipboard_watch", c.clipboard_watch)
         c.trade_lookup = new.get("trade_lookup", c.trade_lookup)
+        c.auto_scan = new.get("auto_scan", c.auto_scan)
         c.save()
+        if not c.auto_scan and self._auto_on:
+            self._set_auto(False)
 
         self.overlay.set_alpha(c.window_alpha)
         if keys_changed:
@@ -423,6 +440,108 @@ class App:
         # (รวมถึงเช็คย้ายลีกที่ปิดแล้วด้วย)
         if self._leagues is None:
             self._fetch_leagues_and_migrate(self.repo.league)
+
+    # ---- สแกนอัตโนมัติ (ตัวเลือก) ---------------------------------------------
+
+    def _set_auto(self, on: bool) -> None:
+        """(Tk thread) เปิด/ปิดโหมดสแกนอัตโนมัติ."""
+        self._auto_gen += 1
+        self._auto_on = on
+        if on:
+            from .autoscan import AutoScanPolicy
+
+            self._auto_policy = AutoScanPolicy()
+            self._auto_key = None
+            self._auto_paused = False
+            self._status(f"สแกนอัตโนมัติ: เปิด — รอจอนิ่ง… ({self.config.toggle_key} ปิด)")
+            self.overlay.root.after(50, lambda g=self._auto_gen: self._auto_tick(g))
+        else:
+            self.overlay.clear_labels()
+            self._showing = False
+            self._status(f"สแกนอัตโนมัติ: ปิด — {self.config.toggle_key} เปิดใหม่")
+
+    def _auto_tick(self, gen: int) -> None:
+        """(Tk thread) ถึงเวลาเหลือบดูจอ — ส่งงานให้ worker ถ้าไม่มีงานค้างอยู่."""
+        if not self._running or not self._auto_on or gen != self._auto_gen:
+            return
+        if not self._busy:
+            self._busy = True
+            threading.Thread(target=self._auto_worker, args=(gen,), daemon=True).start()
+        self.overlay.root.after(int(self._auto_glance * 1000), lambda: self._auto_tick(gen))
+
+    def _auto_worker(self, gen: int) -> None:
+        """(worker thread) เหลือบดูจอหนึ่งครั้ง; สแกนเต็มเฉพาะเมื่อ policy บอกให้สแกน.
+        ส่งผลกลับเป็น ("auto", (gen, kind, rows, message)) เสมอ — Tk thread จะปลด _busy."""
+        from .autoscan import HIDE, SCAN, glance_interval, is_game_title, rows_key, same_rows, signature
+
+        def done(kind, rows=None, message=None):
+            self.queue.put(("auto", (gen, kind, rows, message)))
+
+        policy = self._auto_policy
+        try:
+            from .capture import capture_screen, foreground_title
+
+            if not is_game_title(foreground_title()):
+                if not self._auto_paused:
+                    self._auto_paused = True
+                    self._auto_key = None
+                    policy.reset()
+                    return done("hide", message="สแกนอัตโนมัติ: พักไว้ (เกมไม่ได้อยู่หน้าสุด)")
+                return done("idle")
+            if self._auto_paused:
+                self._auto_paused = False
+                done_msg = "สแกนอัตโนมัติ: กลับมาทำงาน"
+            else:
+                done_msg = None
+
+            t0 = time.perf_counter()
+            image = capture_screen()
+            sig = signature(image.pixels, image.width, image.height)
+            t1 = time.perf_counter()
+            self._auto_glance = glance_interval(t1 - t0)
+            decision = policy.glance(sig, t1)
+            if decision == HIDE:
+                self._auto_key = None
+                return done("hide", message=done_msg)
+            if decision != SCAN:
+                return done("idle", message=done_msg)
+
+            if self._engine is None:
+                from .ocr import create_default_engine
+
+                self._engine = create_default_engine()
+            from .scan import scan_lines
+
+            ocr = self._engine.recognize(image)
+            t2 = time.perf_counter()
+            rows = scan_lines(self.repo, ocr)
+            t3 = time.perf_counter()
+            policy.scanned(sig, t3 - t0, t3)
+            self._dump_debug(rows, timings=(t1 - t0, t2 - t1, t3 - t2))
+            key = rows_key(rows)
+            if same_rows(key, self._auto_key):
+                return done("idle", message=done_msg)  # ของเดิมที่เดิม — ไม่วาดใหม่ (ไม่กะพริบ)
+            self._auto_key = key
+            return done("show", rows, done_msg)
+        except Exception as exc:
+            return done("error", message=f"สแกนอัตโนมัติพลาด: {exc}")
+
+    def _on_auto_result(self, gen: int, kind: str, rows, message: str | None) -> None:
+        """(Tk thread) รับผลจาก _auto_worker."""
+        self._busy = False
+        if gen != self._auto_gen or not self._auto_on:
+            return  # ผลของรอบที่ปิดไปแล้ว
+        if kind == "show":
+            self._last_rows = rows
+            self._render_rows()
+            self._showing = True
+        elif kind == "hide":
+            self.overlay.clear_labels()
+            self._showing = False
+        if message:
+            self._status(message)
+        if kind == "error":
+            self._set_auto(False)
 
     # ---- worker (รันบน background thread) ----------------------------------
 
@@ -472,6 +591,8 @@ class App:
                     e = r.result.entry
                     val = "no-market" if not e.has_market_data else f"{e.exalted_value:g}ex"
                     tag = f"-> {r.result.key} [{r.result.method}] {val}"
+                elif r.result.method == "tooltip":
+                    tag = "-> ข้าม (อยู่ใน/ถูกบังด้วย tooltip)"
                 elif r.result.is_gem:
                     tag = "-> gem unknown (?)"
                 else:
@@ -497,7 +618,9 @@ class App:
             self.overlay.draw_rumour_panel([r for r, _ in rumours], right + 40, top)
         priced = sum(1 for r in self._last_rows if r.matched and r.result.entry.has_market_data)
         extra = f" · ข่าวลือ {len(rumours)}" if rumours else ""
-        self._status(f"เจอ {priced} ราคา ({self.config.currency}){extra} — {self.config.toggle_key} ซ่อน · "
+        hide = "ปิดอัตโนมัติ" if self._auto_on else "ซ่อน"
+        mode = "อัตโนมัติ · " if self._auto_on else ""
+        self._status(f"{mode}เจอ {priced} ราคา ({self.config.currency}){extra} — {self.config.toggle_key} {hide} · "
                      f"{self.config.currency_key} หน่วยเงิน")
 
     def _find_rumours(self, rows):

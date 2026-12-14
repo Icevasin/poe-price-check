@@ -106,6 +106,34 @@ def main() -> int:
     root.update()
     help_win.destroy()
 
+    # 4b) หน้าค้นหา stash — กดคัดลอกแล้ว clipboard ต้องได้ข้อความค้นหา (และโหมด Ctrl+C ต้องไม่ตีราคามัน)
+    from poe_price.search_window import open_search
+
+    search_win = open_search(root)
+    root.update()
+    search_win.event_generate("<Return>")
+    root.update()
+    try:
+        copied = root.clipboard_get()
+        assert copied.strip(), "คัดลอกข้อความค้นหาไม่ได้"
+        assert parse_item_text(copied) is None, "ข้อความค้นหาถูกมองเป็นไอเทม"
+    except TclError as exc:
+        print(f"SKIP search clipboard: {exc}")
+    search_win.destroy()
+
+    # 4c) สแกนอัตโนมัติ: เปิด/ปิดได้ อ่านชื่อหน้าต่างหน้าสุดได้ (ไม่ OCR จริงในรอบนี้)
+    from poe_price.capture import foreground_title
+
+    assert isinstance(foreground_title(), str)
+    app.config.auto_scan = True
+    app._toggle()
+    root.update()
+    assert app._auto_on, "เปิดสแกนอัตโนมัติไม่ได้"
+    app._toggle()
+    root.update()
+    assert not app._auto_on, "ปิดสแกนอัตโนมัติไม่ได้"
+    app.config.auto_scan = False
+
     # 5) หน้าตลาด + เทรดสมมติ (ไฟล์ประวัติ/สมุดเทรดอยู่ใน LOCALAPPDATA ชั่วคราว)
     snap = app.repo.snapshot
     prices = dict(snap.prices)

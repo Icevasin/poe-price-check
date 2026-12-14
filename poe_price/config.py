@@ -41,6 +41,8 @@ class AppConfig:
     clipboard_watch: bool = True
     # ราคาราย mod ของ tablet ผ่าน Trade API ของ GGG (pathofexile.com) — ปิดไว้ก่อน ต้องเปิดเอง
     trade_lookup: bool = False
+    # สแกนอัตโนมัติ: F9 = เปิด/ปิดโหมดที่คอยดูจอแล้วสแกนใหม่เองเมื่อของบนจอเปลี่ยน — ปิดไว้ก่อน
+    auto_scan: bool = False
 
     def save(self, path: str | None = None) -> None:
         path = path or config_path()
@@ -72,5 +74,6 @@ class AppConfig:
             currency_key=data.get("currency_key", "F6"),
             clipboard_watch=bool(data.get("clipboard_watch", True)),
             trade_lookup=bool(data.get("trade_lookup", False)),
+            auto_scan=bool(data.get("auto_scan", False)),
         )
         return cfg
