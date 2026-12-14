@@ -60,6 +60,13 @@ class TestFindTooltips(unittest.TestCase):
         self.assertNotIn(0, hidden)                               # หัว tooltip เก็บไว้
         self.assertEqual(hidden, set(range(1, len(BAG_TOOLTIP))))  # ที่เหลือข้าม
 
+    def test_icon_junk_above_header_is_not_header(self):
+        # ไอคอนบนแถบหัว tooltip ถูก OCR เป็น "&" ที่อยู่สูงกว่าชื่อเล็กน้อย — หัวต้องยังเป็นชื่อไอเทม
+        lines = [line("&", CX + 75, 270, w=6, h=14)] + BAG_TOOLTIP
+        tip = find_tooltips(lines)[0]
+        self.assertEqual(lines[tip.header].text, "Greater Desert Rune")
+        self.assertNotIn(1, hidden_lines(lines))
+
     def test_no_marker_no_change(self):
         # แผง essence บนมอนสเตอร์ (docs/exalt.png) ไม่ใช่ tooltip ไอเทม — ต้องไม่ข้ามอะไร
         panel = [centered("Drowned Explorer", 525, 80), centered("Energy Shield Aura", 525, 114),

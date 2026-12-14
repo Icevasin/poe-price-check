@@ -538,6 +538,8 @@ class App:
         elif kind == "hide":
             self.overlay.clear_labels()
             self._showing = False
+            if not message:
+                message = f"อัตโนมัติ · จอเปลี่ยน — รอจอนิ่ง… ({self.config.toggle_key} ปิด)"
         if message:
             self._status(message)
         if kind == "error":

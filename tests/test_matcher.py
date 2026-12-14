@@ -112,6 +112,13 @@ class TestResolve(unittest.TestCase):
         self.assertEqual(r.method, "prefix")
         self.assertEqual(r.key, "greater rune of alacrity")
 
+    def test_ambiguous_prefix_not_guessed(self):
+        # OCR อ่านคำท้ายหาย: "Perfect Essence of" เป็นต้นของ essence หลายตัว — ต้องไม่เดาตัวใดตัวหนึ่ง
+        snap = _snapshot("perfect essence of ice", "perfect essence of thawing",
+                         "perfect essence of electricity")
+        r = resolve(snap, "PERFECT ESSENCE OF")
+        self.assertFalse(r.matched())
+
     def test_gem_exact_pin(self):
         snap = _snapshot("uncut spirit gem level 19")
         r = resolve(snap, "Uncut Spirit Gem (Level 19)")

@@ -185,9 +185,10 @@ class Overlay:
         self.canvas.tag_raise("quote")
 
     def clear_labels(self) -> None:
-        """ลบป้ายราคา/แผงข่าวลือทั้งหมด แต่เก็บ popup Ctrl+C (tag "quote") ไว้."""
+        """ลบป้ายราคา/แผงข่าวลือทั้งหมด แต่เก็บ popup Ctrl+C (tag "quote") และข้อความสถานะไว้."""
+        keep = {"quote", "status"}
         for item in self.canvas.find_all():
-            if "quote" not in self.canvas.gettags(item):
+            if not keep.intersection(self.canvas.gettags(item)):
                 self.canvas.delete(item)
 
     def _draw_item(self, index: int, it: OverlayItem) -> None:

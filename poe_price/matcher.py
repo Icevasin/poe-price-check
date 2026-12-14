@@ -7,7 +7,8 @@
   2b. unique    — ชื่อ unique ตรงเป๊ะ (หรือ "ชื่อ + base" ในบรรทัดเดียว) -> เลือก variant
   2c. tablet    — precursor tablet: ชื่อ base ล้วน = ไม่รู้ rarity -> โชว์ช่วงราคา,
                   มีคำนำหน้า/ต่อท้าย (magic) -> ราคา Magic
-  3. prefix     — ชื่อยาว ≥ 10 ตัว และเป็นต้นขึ้นต้นของ key currency (เลือก key ที่สั้นสุด)
+  3. prefix     — ชื่อยาว ≥ 10 ตัว และเป็นต้นขึ้นต้นของ key currency "ตัวเดียว" เท่านั้น
+                   (เช่น OCR ได้แค่ "Perfect Essence of" ซึ่งเป็นต้นของ essence หลายตัว = ไม่เดา)
   4. fuzzy      — ชื่อยาว ≥ 6 ตัว, Levenshtein หา key ที่คล้ายสุดเหนือ threshold
                   (unique ใช้เกณฑ์เข้มกว่า เพราะชื่อแรร์สุ่มอาจคล้ายชื่อ unique ได้)
 
@@ -250,8 +251,8 @@ def resolve(snapshot: PriceSnapshot, raw_name: str, base: str | None = None) -> 
     # 3) prefix (เฉพาะชื่อยาวพอ)
     if len(name) >= _MIN_PREFIX_LEN:
         candidates = [k for k in prices if k.startswith(name)]
-        if candidates:
-            prefix_key = min(candidates, key=len)
+        if len(candidates) == 1:  # หลายตัว = ชื่อถูกตัดจนแยกไม่ออก -> ไม่เดา (เดิมเลือกตัวสั้นสุด = ราคาผิดได้)
+            prefix_key = candidates[0]
             return MatchResult(prefix_key, prices[prefix_key], exact=False, method="prefix")
 
     # 4) fuzzy (เฉพาะชื่อยาวพอ) — currency / tablet base / unique เลือกตัวที่คะแนนดีสุด

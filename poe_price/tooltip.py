@@ -40,6 +40,11 @@ def is_marker(text: str) -> bool:
     return bool(_MARKER.match(text))
 
 
+def _wordy(text: str) -> bool:
+    """เป็นข้อความจริง (มีตัวอักษร ≥ 3 ตัว) ไม่ใช่เศษ OCR จากไอคอน เช่น "&", "7"."""
+    return sum(c.isalpha() for c in text) >= 3 and not is_marker(text)
+
+
 def _edges(line: OcrLine) -> tuple[float, float, float, float]:
     x, y, w, h = line.bbox
     return x, y, x + w, y + h
@@ -82,7 +87,9 @@ def find_tooltips(lines: list[OcrLine]) -> list[Tooltip]:
         boxes = [_edges(lines[j]) for j in group]
         box = (min(b[0] for b in boxes), min(b[1] for b in boxes),
                max(b[2] for b in boxes), max(b[3] for b in boxes))
-        header = min(group, key=lambda j: lines[j].bbox[1])
+        # หัว = บรรทัดบนสุดที่เป็นข้อความจริง (ไอคอนบนแถบหัวมักถูก OCR เป็นเศษตัวอักษรที่อยู่สูงกว่า)
+        named = [j for j in group if _wordy(lines[j].text)] or list(group)
+        header = min(named, key=lambda j: lines[j].bbox[1])
         found.append(Tooltip(box=box, members=frozenset(group), header=header))
     return found
 
