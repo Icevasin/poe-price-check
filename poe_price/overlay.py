@@ -43,6 +43,17 @@ _ICON_TARGET = 22  # px ความสูงไอคอนที่ต้อ�
 _PANEL_FONT = ("Segoe UI", 11)
 _PANEL_HEAD_FONT = ("Segoe UI", 10, "bold")
 _PANEL_BG = "#0a0a0a"
+# popup Ctrl+C — โทนมืดขอบทอง เข้ากับ UI ของเกม
+_QUOTE_BG = "#120f0b"
+_QUOTE_BORDER = "#5e4b2c"
+_QUOTE_ACCENT = "#c9a45c"
+_QUOTE_TITLE = "#e3c47f"
+_QUOTE_DIM = "#a39886"
+_QUOTE_MOD = "#9aa7ff"
+_QUOTE_SEP = "#2e271e"
+_QUOTE_PRICE_FONT = ("Segoe UI", 16, "bold")
+_QUOTE_TITLE_FONT = ("Segoe UI", 11, "bold")
+_QUOTE_PAD = 14
 _PANEL_ROW_H = 22
 _PANEL_PAD = 10
 # ตำแหน่ง x ของแต่ละคอลัมน์ (อิงมุมซ้ายบนของ panel) + ความกว้างรวม
@@ -247,50 +258,60 @@ class Overlay:
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
         tag = "quote"
-        cx, cy = _PANEL_PAD, _PANEL_PAD  # วาดที่ (0,0) ก่อน วัดขนาด แล้วค่อยย้ายเข้าจอ
-        c.create_text(cx, cy, text=title, anchor="nw", fill="#ececec",
-                      font=_PANEL_HEAD_FONT, tags=tag)
-        cy += _PANEL_ROW_H
+        pad = _QUOTE_PAD
+        cx, cy = pad, pad + 4  # วาดที่ (0,0) ก่อน วัดขนาด แล้วค่อยย้ายเข้าจอ (+4 = แถบทองด้านบน)
+        c.create_text(cx, cy, text=title, anchor="nw", fill=_QUOTE_TITLE,
+                      font=_QUOTE_TITLE_FONT, tags=tag)
+        cy += _PANEL_ROW_H + 4
+        seps = [cy]  # เส้นคั่นใต้ชื่อ (ลากทีหลังเมื่อรู้ความกว้าง)
+        cy += 8
         if price:
             icon = self._icons.get(unit) if unit else None
             text_x = cx
             if icon is not None:
-                c.create_image(cx, cy + 10, image=icon, anchor="w", tags=tag)
-                text_x = cx + icon.width() + 5
+                c.create_image(cx, cy + 13, image=icon, anchor="w", tags=tag)
+                text_x = cx + icon.width() + 6
             label = price if icon is not None or not unit else f"{price} {unit}"
-            c.create_text(text_x, cy + 10, text=label, anchor="w", fill=price_color,
-                          font=_FONT, tags=tag)
-            cy += _PANEL_ROW_H + 4
+            c.create_text(text_x, cy + 13, text=label, anchor="w", fill=price_color,
+                          font=_QUOTE_PRICE_FONT, tags=tag)
+            cy += 30
         if market:
-            fill = ("#7fd17f" if market.startswith("▲")
-                    else "#e07a7a" if market.startswith("▼") else "#a9a9a9")
+            fill = ("#7fd88a" if market.startswith("▲")
+                    else "#ec7a70" if market.startswith("▼") else _QUOTE_DIM)
             c.create_text(cx, cy, text=market, anchor="nw", fill=fill,
                           font=_PANEL_FONT, tags=tag)
             cy += _PANEL_ROW_H
         for note in notes:
-            c.create_text(cx, cy, text=note, anchor="nw", fill="#a9a9a9",
+            c.create_text(cx, cy, text=note, anchor="nw", fill=_QUOTE_DIM,
                           font=_PANEL_FONT, tags=tag)
             cy += _PANEL_ROW_H
         if mods:
+            cy += 4
+            seps.append(cy)
+            cy += 8
             # วาดข้อความ mod ก่อน วัดความกว้างจริง แล้วค่อยวางคอลัมน์ราคาให้ตรงกัน
             rows_y = []
             right = cx
             for mod, _ in mods:
-                item = c.create_text(cx, cy, text=mod, anchor="nw", fill="#8888ff",
+                item = c.create_text(cx, cy, text=mod, anchor="nw", fill=_QUOTE_MOD,
                                      font=_PANEL_FONT, tags=tag)
                 box = c.bbox(item)
                 right = max(right, box[2] if box else cx)
                 rows_y.append(cy)
                 cy += _PANEL_ROW_H
             for (_, mod_price), row_y in zip(mods, rows_y):
-                c.create_text(right + 16, row_y, text=mod_price, anchor="nw", fill="#ffd56b",
+                c.create_text(right + 20, row_y, text=mod_price, anchor="nw", fill="#ffd56b",
                               font=_PANEL_FONT, tags=tag)
         bbox = c.bbox(tag)
         if not bbox:
             return
-        w = bbox[2] + _PANEL_PAD
-        h = bbox[3] + _PANEL_PAD
-        bg = c.create_rectangle(0, 0, w, h, fill=_PANEL_BG, outline="#3a3a3a", tags=tag)
+        w = bbox[2] + pad
+        h = bbox[3] + pad - 2
+        bg = c.create_rectangle(0, 0, w, h, fill=_QUOTE_BG, outline=_QUOTE_BORDER, tags=tag)
+        accent = c.create_rectangle(1, 1, w - 1, 4, fill=_QUOTE_ACCENT, outline="", tags=tag)
+        for sy in seps:
+            c.create_line(pad, sy, w - pad, sy, fill=_QUOTE_SEP, tags=tag)
+        c.tag_lower(accent, tag)
         c.tag_lower(bg, tag)
         # ย้ายไปข้างเมาส์ + กันล้นจอ (ล้นขวา -> ไปซ้ายของเมาส์, ล้นล่าง -> ดันขึ้น)
         px = x + 24 if x + 24 + w < sw - 8 else x - 24 - w

@@ -1,16 +1,16 @@
 """หน้าต่างตั้งค่า (Settings) + หน้าวิธีใช้งาน (Help).
 
 เป็นหน้าต่าง Tk ปกติ (มีกรอบ คลิกได้) แยกจาก overlay ที่คลิกทะลุ. เปิดด้วยปุ่ม F8.
-ใช้ฟอนต์ Leelawadee UI (ไทยคมชัด) + ตัวหนา ให้อ่านง่าย.
+ธีมมืดโทนทองจาก theme.py (ฟอนต์ Leelawadee UI ไทยคมชัด).
 """
 
 from __future__ import annotations
 
 import tkinter as tk
 import webbrowser
-from tkinter import font as tkfont
 from tkinter import ttk
 
+from . import __version__, theme
 from .config import AppConfig
 from .hotkeys import KEY_ORDER
 
@@ -22,18 +22,11 @@ _LEAGUE_SUGGESTIONS = ["Conquerors of Wraeclast", "HC Conquerors of Wraeclast", 
 # ลิงก์สนับสนุน (YouTube membership) — เปิดในเบราว์เซอร์ ไม่ล็อกฟีเจอร์ใด ๆ
 SUPPORT_URL = "https://www.youtube.com/c/NokrangerChannel/join"
 
-# ฟอนต์ที่ไทยคมชัด (มีในทุก Windows; ถ้าไม่มี Tk จะ fallback ให้เอง)
-_FONT = "Leelawadee UI"
-_FG = "#1a1a1a"          # สีตัวอักษรเข้ม อ่านชัด
 
-
-def _fonts():
-    return {
-        "base": tkfont.Font(family=_FONT, size=12),
-        "label": tkfont.Font(family=_FONT, size=12, weight="bold"),
-        "btn": tkfont.Font(family=_FONT, size=13, weight="bold"),
-        "head": tkfont.Font(family=_FONT, size=15, weight="bold"),
-    }
+def _key_line(txt: tk.Text, key: str, desc: str) -> None:
+    txt.insert("end", "  ")
+    txt.insert("end", f" {key} ", "key")
+    txt.insert("end", f"   {desc}\n")
 
 
 def open_help(parent: tk.Misc) -> tk.Toplevel:
@@ -41,62 +34,79 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     win = tk.Toplevel(parent)
     win.title("วิธีใช้งาน — PoE Price Check")
     win.attributes("-topmost", True)
-    win.resizable(False, False)
-    f = _fonts()
+    win.resizable(False, True)
+    f = theme.apply(win)
 
-    txt = tk.Text(win, width=50, height=40, wrap="word", font=f["base"],
-                  bg="#ffffff", fg=_FG, padx=20, pady=16, relief="flat",
-                  cursor="arrow", spacing2=2)
-    txt.tag_configure("h", font=f["head"], foreground="#10508c", spacing1=12, spacing3=6)
+    head = ttk.Frame(win, padding=(24, 18, 24, 6))
+    head.pack(fill="x")
+    ttk.Label(head, text="วิธีใช้งาน", style="Title.TLabel").pack(anchor="w")
+    ttk.Label(head, text="PoE Price Check — ราคาของในเกมแบบไม่ต้องสลับจอ",
+              style="Sub.TLabel").pack(anchor="w")
+
+    body = ttk.Frame(win, style="Card.TFrame", padding=1)
+    body.pack(fill="both", expand=True, padx=24, pady=(10, 0))
+    txt = tk.Text(body, width=58, height=30, wrap="word", font=f["base"],
+                  bg=theme.CARD, fg=theme.FG, padx=20, pady=14, relief="flat", bd=0,
+                  highlightthickness=0, cursor="arrow", spacing1=2, spacing3=2)
+    bar = ttk.Scrollbar(body, orient="vertical", command=txt.yview)
+    txt.configure(yscrollcommand=bar.set)
+    bar.pack(side="right", fill="y")
+    txt.pack(side="left", fill="both", expand=True)
+    txt.tag_configure("h", font=f["section"], foreground=theme.GOLD, spacing1=14, spacing3=6)
     txt.tag_configure("b", font=f["label"])
+    txt.tag_configure("dim", foreground=theme.DIM, font=f["small"], lmargin1=28, lmargin2=28)
+    txt.tag_configure("step", lmargin1=6, lmargin2=28)
+    txt.tag_configure("bul", lmargin1=6, lmargin2=22)
+    txt.tag_configure("key", background=theme.FIELD, foreground=theme.GOLD_HI, font=f["label"])
 
     def add(text: str, tag: str | None = None):
         txt.insert("end", text + "\n", tag) if tag else txt.insert("end", text + "\n")
 
-    add("วิธีใช้งาน 4 ขั้นตอน", "h")
-    add("1. ตั้งเกมเป็นโหมด Windowed หรือ Borderless")
-    add("    (ห้าม Fullscreen เด็ดขาด — ไม่งั้นจอดำ ราคาไม่ขึ้น)")
-    add("2. เปิดโปรแกรม รอมุมซ้ายบนขึ้น “พร้อม! ได้ราคา…”")
-    add("3. ในเกม เปิดหน้าต่างของ / ค่าเงิน / รางวัล")
-    add("4. กด F9 → ราคาจะโผล่ข้างของแต่ละชิ้น (กดอีกครั้ง = ซ่อน)")
+    add("เริ่มใช้ 4 ขั้นตอน", "h")
+    add("①  ตั้งเกมเป็นโหมด Windowed หรือ Borderless", "step")
+    add("ห้าม Fullscreen เด็ดขาด — ไม่งั้นจอดำ ราคาไม่ขึ้น", "dim")
+    add("②  เปิดโปรแกรม รอมุมซ้ายบนขึ้น “พร้อม! ได้ราคา…”", "step")
+    add("③  ในเกม เปิดหน้าต่างของ / ค่าเงิน / รางวัล", "step")
+    add("④  กด F9 → ราคาโผล่ข้างของแต่ละชิ้น (กดอีกครั้ง = ซ่อน)", "step")
 
     add("เช็คราคาทีละชิ้น (Ctrl+C)", "h")
-    add("ชี้เมาส์ที่ไอเทมในเกม แล้วกด Ctrl+C (ฟีเจอร์คัดลอกของเกมเอง)")
-    add("→ ราคาโผล่ข้างเมาส์ ~10 วินาที — แม่นกว่า F9 เพราะรู้ base / rarity / จำนวนกองแน่นอน")
-    add("ใช้ได้กับ currency, unique, tablet, uncut gem")
-    add("•  ติ๊ก “ใช้ Trade ของ pathofexile.com” = ถามราคาแยกทีละ mod จาก Trade ของ GGG")
-    add("    (ช้ากว่า เพราะ trade จำกัดจำนวนคำขอ — ถ้าขึ้นให้รอ ก็รอตามที่บอก)")
+    add("ชี้เมาส์ที่ไอเทมในเกม แล้วกด Ctrl+C (ฟีเจอร์คัดลอกของเกมเอง) → ราคาโผล่ข้างเมาส์ ~10 วินาที")
+    add("แม่นกว่า F9 เพราะรู้ base / rarity / จำนวนกองแน่นอน · ใช้ได้กับ currency, unique, tablet, uncut gem",
+        "dim")
+    add("•  ติ๊ก “ใช้ Trade ของ pathofexile.com” = ถามราคาแยกทีละ mod จาก Trade ของ GGG", "bul")
+    add("ช้ากว่า เพราะ trade จำกัดจำนวนคำขอ — ถ้าขึ้นให้รอ ก็รอตามที่บอก", "dim")
 
     add("ตลาด & เทรดสมมติ", "h")
-    add("F8 → “📈 ตลาด & เทรดสมมติ” — ดู currency ขึ้นแรง/ลงแรง/วอลุ่ม")
-    add("และลอง “ซื้อสมมติ” ไว้ดูกำไร/ขาดทุนภายหลัง (ไม่ซื้อขายจริง ไม่แตะเกม)")
-    add("•  “💱 ราคาซื้อขายจริง” = ราคาที่ซื้อ/ขายได้ทันทีใน Currency Exchange ของเกม")
-    add("    + ส่วนต่าง (ต้องติ๊ก “ใช้ Trade ของ pathofexile.com” ก่อน)")
+    add("F8 → “📈 ตลาด & เทรดสมมติ” — ดู currency ขึ้นแรง / ลงแรง / วอลุ่ม และลอง “ซื้อสมมติ” "
+        "ไว้ดูกำไร/ขาดทุนภายหลัง")
+    add("ไม่ซื้อขายจริง ไม่แตะเกม — แค่จดราคาไว้ในเครื่อง", "dim")
+    add("•  “💱 ราคาซื้อขายจริง” = ราคาที่ซื้อ/ขายได้ทันทีใน Currency Exchange ของเกม + ส่วนต่าง", "bul")
+    add("ต้องติ๊ก “ใช้ Trade ของ pathofexile.com” ก่อน", "dim")
 
     add("ปุ่มลัด", "h")
-    add("F9     แสดง / ซ่อนราคา")
-    add("F6     สลับหน่วยเงิน (divine / exalted / chaos)")
-    add("F8     เปิดหน้าตั้งค่า")
-    add("Ctrl + Alt + Q     ปิดโปรแกรม")
+    _key_line(txt, "F9", "แสดง / ซ่อนราคา")
+    _key_line(txt, "F6", "สลับหน่วยเงิน (divine / exalted / chaos)")
+    _key_line(txt, "F8", "เปิดหน้าตั้งค่า")
+    _key_line(txt, "Ctrl+C", "บนไอเทมในเกม = ราคาชิ้นนั้น")
+    _key_line(txt, "Ctrl+Alt+Q", "ปิดโปรแกรม")
 
     add("เคล็ดลับ", "h")
-    add("•  เลื่อนหน้า/เปลี่ยนของ แล้วกด F9 ใหม่ เพื่ออ่านอีกรอบ")
-    add("•  เปลี่ยนลีกได้ในช่อง League (เช่น HC Conquerors of Wraeclast)")
-    add("•  ราคาอัปเดตเองตามรอบของ poe.ninja (ไม่เกิน ~30 นาที) — อยากได้ทันทีกด “ดึงราคาใหม่ตอนนี้”")
+    add("•  เลื่อนหน้า/เปลี่ยนของ แล้วกด F9 ใหม่ เพื่ออ่านอีกรอบ", "bul")
+    add("•  เปลี่ยนลีกได้ในช่อง League (เช่น HC Conquerors of Wraeclast)", "bul")
+    add("•  ราคาอัปเดตเองตามรอบของ poe.ninja (ไม่เกิน ~30 นาที) — อยากได้ทันทีกด “ดึงราคาใหม่”", "bul")
 
     add("ราคาไม่ขึ้น? เช็คนี่", "h")
-    add("•  เกมต้องเป็น Windowed / Borderless")
-    add("•  ถ้าขึ้น “ดึงราคาไม่ได้” → กด “ดึงราคาใหม่ตอนนี้”")
-    add("•  ราคามี ~ นำหน้า = ราคาประมาณ (เช่น unique ที่ไม่รู้ base) — ใช้ Ctrl+C จะแม่นกว่า")
-    add("•  ของ rare ทั่วไป / เจมตัด ยังไม่รองรับ")
+    add("•  เกมต้องเป็น Windowed / Borderless", "bul")
+    add("•  ถ้าขึ้น “ดึงราคาไม่ได้” → กด “ดึงราคาใหม่” ในหน้าตั้งค่า", "bul")
+    add("•  ราคามี ~ นำหน้า = ราคาประมาณ (เช่น unique ที่ไม่รู้ base) — ใช้ Ctrl+C จะแม่นกว่า", "bul")
+    add("•  ของ rare ทั่วไป / เจมตัด ยังไม่รองรับ", "bul")
 
     txt.configure(state="disabled")
-    txt.pack(fill="both", expand=True)
 
-    style = ttk.Style(win)
-    style.configure("Help.TButton", font=f["btn"], padding=(24, 10))
-    ttk.Button(win, text="ปิด (Close)", style="Help.TButton",
-               command=win.destroy).pack(pady=(0, 16))
+    foot = ttk.Frame(win, padding=(24, 14, 24, 18))
+    foot.pack(fill="x")
+    ttk.Button(foot, text="เข้าใจแล้ว", style="Accent.TButton",
+               command=win.destroy).pack(side="right")
 
     win.transient(parent)
     win.grab_set()
@@ -111,27 +121,22 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     win.title("PoE Price Check — ตั้งค่า (Settings)")
     win.attributes("-topmost", True)
     win.resizable(False, False)
-    f = _fonts()
+    theme.apply(win)
 
-    style = ttk.Style(win)
-    style.configure(".", font=f["base"])
-    style.configure("TButton", font=f["btn"], padding=(26, 12))
-    style.configure("Lbl.TLabel", font=f["label"], foreground=_FG)      # ป้ายตัวหนา เข้ม
-    style.configure("Dim.TLabel", font=f["base"], foreground="#777777")
-    win.option_add("*TCombobox*Listbox.font", f["base"])
-    win.option_add("*TCombobox*Listbox.selectBackground", "#3478f6")
+    frm = ttk.Frame(win, padding=(22, 18, 22, 16))
+    frm.pack(fill="both", expand=True)
 
-    frm = ttk.Frame(win, padding=20)
-    frm.grid()
-    pad = {"padx": 10, "pady": 8}
-
-    def row_label(r: int, text: str) -> None:
-        ttk.Label(frm, text=text, style="Lbl.TLabel").grid(row=r, column=0, sticky="w", **pad)
+    # หัว: ชื่อโปรแกรม + เวอร์ชัน
+    head = ttk.Frame(frm)
+    head.pack(fill="x")
+    ttk.Label(head, text="PoE Price Check", style="Title.TLabel").pack(side="left")
+    ttk.Label(head, text=f"v{__version__}", style="Dim.TLabel").pack(side="left", padx=(10, 0), pady=(10, 0))
+    ttk.Label(frm, text="ตั้งค่า · กด F8 เพื่อเปิดหน้านี้ได้ทุกเมื่อ", style="Sub.TLabel").pack(anchor="w")
 
     # ปุ่มวิธีใช้งาน (เด่นบนสุด — คนไม่อ่านหน้าเว็บจะได้เห็นในแอป) + ปุ่มหน้าตลาด
     top = ttk.Frame(frm)
-    top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=(0, 6))
-    ttk.Button(top, text="📖  วิธีใช้งาน (How to use)",
+    top.pack(fill="x", pady=(14, 12))
+    ttk.Button(top, text="📖  วิธีใช้งาน",
                command=lambda: open_help(win)).pack(side="left", fill="x", expand=True)
     if on_market is not None:
         def market() -> None:
@@ -140,72 +145,99 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
 
         ttk.Button(top, text="📈  ตลาด & เทรดสมมติ", command=market
                    ).pack(side="left", fill="x", expand=True, padx=(10, 0))
-    ttk.Separator(frm, orient="horizontal").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 10))
 
+    def section(title: str) -> ttk.Frame:
+        inner = theme.card(frm, title)
+        inner.master.pack(fill="x", pady=(0, 10))
+        inner.columnconfigure(1, weight=1)
+        return inner
+
+    def row(box: ttk.Frame, r: int, text: str) -> None:
+        ttk.Label(box, text=text, style="Lbl.Card.TLabel").grid(row=r, column=0, sticky="w",
+                                                               padx=(0, 16), pady=5)
+
+    # ---- ราคา: ลีก + หน่วยเงิน -------------------------------------------------
+    box = section("ราคา")
     # ลีก — รายการจาก poe.ninja (ถ้าดึงได้) ไม่งั้นใช้ fallback; ยังพิมพ์ชื่อเองได้เสมอ
-    row_label(2, "ลีก (League)")
+    row(box, 0, "ลีก (League)")
     league_values = list(leagues) if leagues else list(_LEAGUE_SUGGESTIONS)
     if config.league not in league_values:
         league_values.insert(0, config.league)
     league_var = tk.StringVar(value=config.league)
-    ttk.Combobox(frm, textvariable=league_var, width=24, font=f["base"],
-                 values=league_values).grid(row=2, column=1, **pad)
+    ttk.Combobox(box, textvariable=league_var, width=28,
+                 values=league_values).grid(row=0, column=1, sticky="ew", pady=5)
     if on_refresh is not None:
-        ttk.Button(frm, text="ดึงราคาใหม่ตอนนี้ (Refresh prices)",
+        ttk.Button(box, text="⟳  ดึงราคาใหม่", style="Small.TButton",
                    command=lambda: (on_refresh(),
-                                    msg.config(text="กำลังดึงราคาใหม่… (refreshing)", foreground="#2d7d2d"))
-                   ).grid(row=3, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 4))
-
-    # หน่วยเงิน
-    row_label(4, "หน่วยเงิน (Currency)")
+                                    msg.config(text="กำลังดึงราคาใหม่… (refreshing)",
+                                               foreground=theme.UP))
+                   ).grid(row=0, column=2, padx=(8, 0), pady=5)
+    row(box, 1, "หน่วยเงิน (Currency)")
     currency_var = tk.StringVar(value=config.currency)
-    ttk.Combobox(frm, textvariable=currency_var, width=24, state="readonly", font=f["base"],
-                 values=_CURRENCIES).grid(row=4, column=1, **pad)
+    ttk.Combobox(box, textvariable=currency_var, width=28, state="readonly",
+                 values=_CURRENCIES).grid(row=1, column=1, sticky="ew", pady=5)
 
-    # ปุ่มลัด
+    # ---- ปุ่มลัด ---------------------------------------------------------------
+    box = section("ปุ่มลัด")
     toggle_var = tk.StringVar(value=config.toggle_key)
     currkey_var = tk.StringVar(value=config.currency_key)
     for r, (label, var) in enumerate([
-        ("ปุ่มแสดง/ซ่อน (Show/Hide)", toggle_var),
-        ("ปุ่มสลับหน่วยเงิน (Switch Currency)", currkey_var),
-    ], start=5):
-        row_label(r, label)
-        ttk.Combobox(frm, textvariable=var, width=24, state="readonly", font=f["base"],
-                     values=KEY_ORDER).grid(row=r, column=1, **pad)
+        ("แสดง / ซ่อนราคา", toggle_var),
+        ("สลับหน่วยเงิน", currkey_var),
+    ]):
+        row(box, r, label)
+        ttk.Combobox(box, textvariable=var, width=10, state="readonly",
+                     values=KEY_ORDER).grid(row=r, column=1, sticky="w", pady=5)
+    ttk.Label(box, text="F8 = หน้านี้ · Ctrl+Alt+Q = ปิดโปรแกรม (เปลี่ยนไม่ได้)",
+              style="Dim.Card.TLabel").grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
-    # ความทึบ
-    row_label(7, "ความทึบ (Opacity)")
+    # ---- การแสดงผล -------------------------------------------------------------
+    box = section("การแสดงผล")
+    row(box, 0, "ความทึบพื้นหลังราคา")
     alpha_var = tk.IntVar(value=config.window_alpha)
-    ttk.Scale(frm, from_=60, to=255, variable=alpha_var, orient="horizontal",
-              length=210).grid(row=7, column=1, **pad)
+    alpha_lbl = ttk.Label(box, width=5, anchor="e", style="Lbl.Card.TLabel")
 
-    # โหมด Ctrl+C + ราคาราย mod ของ tablet (Trade API ของ GGG — ปิดไว้ก่อน)
+    def show_alpha(*_):
+        alpha_lbl.config(text=f"{round(int(float(alpha_var.get())) / 255 * 100)}%")
+
+    ttk.Scale(box, from_=60, to=255, variable=alpha_var, orient="horizontal",
+              command=lambda _v: show_alpha()).grid(row=0, column=1, sticky="ew", pady=5)
+    alpha_lbl.grid(row=0, column=2, padx=(8, 0))
+    show_alpha()
+
+    # ---- ฟีเจอร์: Ctrl+C + Trade ของ GGG (ปิดไว้ก่อน) --------------------------
+    box = section("ฟีเจอร์")
     clip_var = tk.BooleanVar(value=config.clipboard_watch)
-    ttk.Checkbutton(frm, text="กด Ctrl+C บนไอเทมในเกม = โชว์ราคาข้างเมาส์", variable=clip_var
-                    ).grid(row=8, column=0, columnspan=2, sticky="w", padx=10, pady=(8, 2))
+    ttk.Checkbutton(box, text="โชว์ราคาเมื่อกด Ctrl+C บนไอเทมในเกม", variable=clip_var,
+                    style="Card.TCheckbutton").grid(row=0, column=0, columnspan=3, sticky="w")
+    ttk.Label(box, text="ป๊อปอัปราคาข้างเมาส์ ~10 วินาที — แม่นกว่า F9",
+              style="Dim.Card.TLabel").grid(row=1, column=0, columnspan=3, sticky="w",
+                                            padx=(26, 0), pady=(0, 8))
     trade_var = tk.BooleanVar(value=config.trade_lookup)
-    ttk.Checkbutton(frm, text="ใช้ Trade ของ pathofexile.com (ราคาราย mod ของ Tablet\n"
-                              "+ ราคาซื้อขายจริงใน Currency Exchange)",
-                    variable=trade_var).grid(row=9, column=0, columnspan=2, sticky="w",
-                                             padx=10, pady=(2, 4))
+    ttk.Checkbutton(box, text="ใช้ Trade ของ pathofexile.com", variable=trade_var,
+                    style="Card.TCheckbutton").grid(row=2, column=0, columnspan=3, sticky="w")
+    ttk.Label(box, text="ราคาราย mod ของ Tablet + ราคาซื้อขายจริงใน Currency Exchange\n"
+                        "ถามเฉพาะตอนคุณกดเอง · อ่านอย่างเดียว ไม่ส่งคำสั่งซื้อขาย",
+              style="Dim.Card.TLabel", justify="left").grid(row=3, column=0, columnspan=3,
+                                                             sticky="w", padx=(26, 0))
 
-    msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground="#c0392b")
-    msg.grid(row=10, column=0, columnspan=2, sticky="w", padx=10)
+    msg = ttk.Label(frm, text="", style="Lbl.TLabel", foreground=theme.DOWN)
+    msg.pack(anchor="w")
 
     def save() -> None:
         if "F8" in (toggle_var.get(), currkey_var.get()):
             msg.config(text="F8 สงวนไว้สำหรับเปิดหน้านี้ — เลือกปุ่มอื่น  (F8 is reserved)",
-                       foreground="#c0392b")
+                       foreground=theme.DOWN)
             return
         if toggle_var.get() == currkey_var.get():
-            msg.config(text="ปุ่มลัดซ้ำกัน — เลือกไม่ให้ซ้ำ  (duplicate keys)", foreground="#c0392b")
+            msg.config(text="ปุ่มลัดซ้ำกัน — เลือกไม่ให้ซ้ำ  (duplicate keys)", foreground=theme.DOWN)
             return
         result = {
             "league": league_var.get().strip() or config.league,
             "currency": currency_var.get(),
             "toggle_key": toggle_var.get(),
             "currency_key": currkey_var.get(),
-            "window_alpha": int(alpha_var.get()),
+            "window_alpha": int(float(alpha_var.get())),
             "clipboard_watch": bool(clip_var.get()),
             "trade_lookup": bool(trade_var.get()),
         }
@@ -213,31 +245,29 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
         on_save(result)
 
     btns = ttk.Frame(frm)
-    btns.grid(row=11, column=0, columnspan=2, pady=(18, 0))
-    ttk.Button(btns, text="บันทึก (Save)", command=save).grid(row=0, column=0, padx=10)
-    ttk.Button(btns, text="ยกเลิก (Cancel)", command=win.destroy).grid(row=0, column=1, padx=10)
-
+    btns.pack(fill="x", pady=(6, 0))
+    ttk.Button(btns, text="บันทึก", style="Accent.TButton", command=save
+               ).pack(side="right")
+    ttk.Button(btns, text="ยกเลิก", command=win.destroy).pack(side="right", padx=(0, 10))
     if on_quit is not None:
-        ttk.Separator(frm, orient="horizontal").grid(row=12, column=0, columnspan=2, sticky="ew", pady=(16, 6))
-
         def quit_app() -> None:
             win.destroy()
             on_quit()
 
-        ttk.Button(frm, text="⨯  ปิดโปรแกรม (Quit)", command=quit_app).grid(row=13, column=0, columnspan=2, pady=(2, 0))
-        ttk.Label(frm, text="(หรือกด Ctrl+Alt+Q ได้ทุกเมื่อ)", style="Dim.TLabel").grid(
-            row=14, column=0, columnspan=2)
+        ttk.Button(btns, text="⏻  ปิดโปรแกรม", style="Danger.TButton",
+                   command=quit_app).pack(side="left")
 
-    ttk.Separator(frm, orient="horizontal").grid(row=15, column=0, columnspan=2, sticky="ew", pady=(14, 8))
-    support = ttk.Label(frm, text="❤  สนับสนุนผู้พัฒนา — สมัครสมาชิกช่อง Nokranger (YouTube)",
-                        foreground="#cc0000", cursor="hand2", style="Lbl.TLabel")
-    support.grid(row=16, column=0, columnspan=2)
+    ttk.Separator(frm, orient="horizontal").pack(fill="x", pady=(16, 10))
+    foot = ttk.Frame(frm)
+    foot.pack(fill="x")
+    support = ttk.Label(foot, text="❤  สนับสนุนผู้พัฒนา — สมัครสมาชิกช่อง Nokranger",
+                        cursor="hand2", style="Link.TLabel")
+    support.pack(side="left")
     support.bind("<Button-1>", lambda _e: webbrowser.open(SUPPORT_URL))
+    ttk.Label(foot, text="ข้อมูลราคา: poe.ninja", style="Dim.TLabel").pack(side="right")
 
-    ttk.Label(frm, text="ข้อมูลราคาจาก poe.ninja (+ pathofexile.com ถ้าเปิดราคาราย mod)",
-              style="Dim.TLabel").grid(
-        row=17, column=0, columnspan=2, pady=(6, 0))
-
+    win.bind("<Return>", lambda _e: save())
+    win.bind("<Escape>", lambda _e: win.destroy())
     win.transient(parent)
     win.grab_set()
     win.focus_force()

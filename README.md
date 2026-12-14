@@ -248,6 +248,7 @@ poe_price/
   overlay.py     หน้าต่างโปร่งแสง คลิกทะลุ วาดราคา (tkinter + ctypes)
   hotkeys.py     global hotkey (RegisterHotKey, ctypes)
   settings.py    หน้าต่างตั้งค่า (ttk)
+  theme.py       ธีมมืดโทนทองของหน้าต่างตั้งค่า / วิธีใช้ / ตลาด (ttk "clam")
   app.py         ตัวโปรแกรมหลัก (overlay + hotkey + worker)
   __main__.py    CLI เช็คราคา
 run.py           entry point (สำหรับ build .exe)
