@@ -90,11 +90,11 @@ py run.py
 
 ```bash
 # เช็คราคาในเทอร์มินัลล้วน (ไม่ต้องเปิด overlay)
-py -m poe_price "Forbidden Rites" -s "Divine Orb"
-py -m poe_price "Forbidden Rites" --top 20          # โชว์ 20 อันดับแพงสุด
+py -m poe_price "Conquerors of Wraeclast" -s "Divine Orb"
+py -m poe_price "Conquerors of Wraeclast" --top 20          # โชว์ 20 อันดับแพงสุด
 
 # จับภาพหน้าจอ -> อ่านราคา แสดงใน terminal
-py -m poe_price.scan "Forbidden Rites"
+py -m poe_price.scan "Conquerors of Wraeclast"
 
 # ทดสอบว่า OCR ใช้ได้
 py run.py --selftest        # ต้องขึ้น "SELFTEST OK"
@@ -134,13 +134,14 @@ py -m PyInstaller --onefile --windowed --name "PoE Price Check" ^
 > F9/F6 เปลี่ยนได้ในหน้า Settings (F8 ตายตัว). สแกน **ทั้งจอ** เสมอ ไม่ต้องเลือกพื้นที่
 
 **ราคา (cache):** ดึงอัตโนมัติตั้งแต่ **เปิดโปรแกรม** — รอ status มุมซ้ายบนขึ้น
-**"พร้อม! ได้ราคา N รายการ"** สักครู่ (ครั้งแรกใช้เวลานิดนึง) จากนั้นรีเฟรชเองทุก 30 นาที
+**"พร้อม! ได้ราคา N รายการ"** สักครู่ (ครั้งแรกใช้เวลานิดนึง) จากนั้นรีเฟรชเองเบื้องหลัง
+ตามรอบอัปเดตของ poe.ninja (ดึงใหม่ตอน cache ของแต่ละหมวดหมดอายุ, ไม่บอกอายุ = ทุก 30 นาที)
 → **ปกติไม่ต้องกด refresh เอง**
 
 ต้องกด refresh เองเฉพาะตอน: status ขึ้น **"ดึงราคาไม่ได้"** (เน็ตมีปัญหาตอนเปิด) หรืออยาก
-ได้ราคาล่าสุดทันทีไม่รอ 30 นาที → กด **F8 → "ดึงราคาใหม่ตอนนี้"** → กด F9 อ่านใหม่
+ได้ราคาล่าสุดทันทีไม่รอรอบถัดไป → กด **F8 → "ดึงราคาใหม่ตอนนี้"** → กด F9 อ่านใหม่
 
-**ลีก:** ดีฟอลต์ "Forbidden Rites". ลีกเปลี่ยนเมื่อไหร่ ไปเลือกในหน้า Settings (F8) ได้เลย
+**ลีก:** ดีฟอลต์ "Conquerors of Wraeclast". ลีกเปลี่ยนเมื่อไหร่ ไปเลือกในหน้า Settings (F8) ได้เลย
 **ไม่ต้องโหลดโปรแกรมใหม่** — รายชื่อลีกในดรอปดาวน์ดึงจาก poe.ninja อัตโนมัติ
 (พิมพ์ชื่อเองก็ยังได้ ถ้าอยากใส่ลีกที่ไม่อยู่ในรายการ)
 
@@ -151,7 +152,76 @@ Idols · Runes · Expedition · **Verisium** (รวม Alloy) · **Omens** · *
 **Breach Catalysts** · **Liquid Emotions**
 
 > ของในหมวดพวกนี้ ถ้า OCR อ่านชื่อออก = เช็คราคาได้
-> **ยังไม่รองรับ:** Unique items, Tablets, Atziri's Temple, เจมตัด (Gems) — ใช้ API คนละ endpoint
+
+### เช็คราคาทีละชิ้นด้วย Ctrl+C
+
+ชี้เมาส์ที่ไอเทมในเกมแล้วกด **Ctrl+C** (ฟีเจอร์คัดลอกข้อความไอเทมของเกมเอง) — ราคาโผล่เป็น
+popup ข้างเมาส์ ~10 วินาที พร้อมแนวโน้มราคา (▲ ขึ้น / ▼ ลง กี่ % ใน 7 วันล่าสุด; ลีกเพิ่งเปิด
+= เท่าที่มีข้อมูล) และจำนวนที่ลงขาย (unique/tablet) หรือวอลุ่มซื้อขาย (currency) ไว้ดูว่าราคาเชื่อได้แค่ไหน. แม่นกว่าการสแกน F9 เพราะได้ rarity / base / จำนวนกอง / เลเวลเจม
+แบบเป๊ะ ไม่ต้องพึ่ง OCR: currency (คูณจำนวนในกอง), unique (ปักตาม base จริง; ยังไม่ identify =
+ช่วงราคา unique บน base นั้น), precursor tablet (ตาม rarity จริง), uncut gem (ตามเลเวล).
+โปรแกรมแค่ **อ่าน** clipboard ไม่กดปุ่มแทน — ปิดได้ในหน้าตั้งค่า (F8)
+
+#### ราคาราย mod ของ Tablet (เปิดเองใน Settings)
+
+ติ๊ก **"ใช้ Trade ของ pathofexile.com"** ในหน้าตั้งค่า แล้วกด Ctrl+C บน precursor tablet แบบ magic/rare
+— popup จะทยอยโชว์ราคา **ทั้งชิ้น (mod ครบชุดนี้)** และ **ทีละ mod** โดยถาม Trade API ทางการของ GGG
+(pathofexile.com): ค่ากลางของรายการที่ถูกสุด ≤10 รายการ (ตัวเลขในวงเล็บ = จำนวนรายการที่ใช้คิด).
+ปิดไว้เป็นค่าเริ่มต้นเพราะต้องคุยกับเว็บที่ 2 — trade จำกัดจำนวนคำขอเข้ม ถ้าโดนจำกัด โปรแกรมจะหยุดถาม
+แล้วบอกว่าให้รอกี่วินาที (ผลเดิม cache ไว้ 1 ชั่วโมง). mod ที่ไม่รู้จักขึ้น "ไม่รู้จัก mod"
+
+### Unique และ Tablet
+
+**Unique:** Weapons · Armours · Accessories · Jewels · Flasks · Charms · Unique Tablets
+**Precursor Tablets:** แยกราคาตาม rarity (Normal / Magic / Rare)
+
+- unique ชื่อเดียวมีได้หลาย base ราคาต่างกันมาก (เช่น Treefingers ปกติ ~0.3 div แต่แบบ
+  Runemastered ~60 div) — ถ้า OCR เห็นบรรทัด base ใต้ชื่อ (หัว tooltip) จะปักราคาตาม base ให้
+  ถ้าไม่เห็น จะใช้แบบที่ลงขายมากสุดแล้วขึ้น **~** นำหน้า (= ราคาประมาณ, สีอ่อนลง)
+- ขึ้น **~** ด้วยถ้าของลงขายบน poe.ninja น้อยกว่า 3 ชิ้น (ราคาเชื่อถือได้น้อย)
+- tablet ที่เห็นแค่ชื่อ base (บอก rarity ไม่ได้) โชว์เป็น **ช่วงราคา** เช่น `0.17–0.46`;
+  ชื่อแบบ magic (มีคำนำหน้า/ต่อท้าย) โชว์ราคา Magic
+- ไม่รวมของ corrupted · **ยังไม่รองรับ:** Atziri's Temple, เจมตัด (Gems), ของ rare ทั่วไป
+
+### ตลาด & เทรดสมมติ (F8 → "📈 ตลาด & เทรดสมมติ")
+
+ไว้ศึกษาตลาด currency ก่อนลงของจริง — **ไม่ซื้อขายแทน ไม่แตะเกม** แค่ดูข้อมูลกับจดราคาในเครื่อง
+
+- **สรุปตลาด:** currency เรียงตาม ขึ้นแรง / ลงแรง (7 วันจาก poe.ninja) · วอลุ่มสูงสุด ·
+  ขึ้นแรง 24 ชม. · ต่ำกว่าค่าเฉลี่ย 7 วัน — ตัดของวอลุ่มต่ำออกได้ (ค่าเริ่มต้น < 20 div/วัน: ราคา
+  เชื่อได้น้อยและขายออกยาก). ดับเบิลคลิกแถว = ไปเทรดสมมติ
+- **ประวัติราคาในเครื่อง:** บันทึกราคาทุกครั้งที่ดึงได้ชุดใหม่ เก็บ 30 วัน ที่
+  `%LOCALAPPDATA%\PoePriceHelper\history\` (ไม่ส่งไปไหน) — ใช้คิด 24 ชม. / เทียบค่าเฉลี่ย
+  ซึ่งต้อง **เปิดโปรแกรมทิ้งไว้** สักพักถึงจะมีข้อมูล
+- **เทรดสมมติ:** เลือก currency + จำนวน → "ซื้อสมมติ" ที่ราคาตอนนั้น แล้วดูกำไร/ขาดทุน
+  **เทียบถือ divine** (บวก = ดีกว่าถือ divine เฉย ๆ) และ **เทียบถือ exalted**; "ขายสมมติ" = ล็อกผล
+  (เก็บที่ `%LOCALAPPDATA%\PoePriceHelper\paper_trades.json`)
+- ข้อควรรู้: % ทุกตัววัดเป็น divine · เป็นข้อมูลในอดีต **ไม่ใช่คำทำนาย** (ช่วงเปิดลีกของคราฟต์มัก
+  พุ่งแล้วร่วง) · ใช้ราคากลาง poe.ninja **ยังไม่หักส่วนต่างซื้อ-ขาย** ใน Currency Exchange ของเกม
+
+#### ราคาซื้อขายจริงจาก Currency Exchange (ต้องติ๊ก "ใช้ Trade ของ pathofexile.com")
+
+ราคาของ poe.ninja เป็น **ราคากลาง** — ใน Currency Exchange ของเกม ราคาที่ **ซื้อได้ทันที** แพงกว่า
+ราคาที่ **ขายได้ทันที** เสมอ ส่วนต่างนี้คือต้นทุนจริงของการเทรด (ซื้อแล้วขายคืนทันทีจะขาดทุนเท่านี้)
+
+- เลือกแถวในสรุปตลาด → **"💱 ราคาซื้อขายจริง"** → โชว์ราคาซื้อได้ทันที / ขายได้ทันที (ในหน่วยที่คนแลก
+  กันมากสุด เช่น exalted) + จำนวนของใน 5 รายการแรก + ส่วนต่าง % เทียบราคากลาง poe.ninja
+- เทรดสมมติ: ติ๊ก **"ใช้ราคาซื้อขายจริงจาก Exchange"** → ซื้อที่ราคาซื้อได้ทันที / ขายที่ราคาขายได้ทันที
+  = กำไร/ขาดทุนรวมส่วนต่างแล้ว (ใกล้ของจริงกว่า; ยังไม่รวมค่า Gold)
+- ถามจาก trade API ทางการของ GGG 2 คำขอต่อครั้ง เฉพาะตอนกดเอง (cache 2 นาที, เคารพ rate limit).
+  ถ้า GGG ตอบ **403** (หน้า trade ติดการยืนยันตัวตนของเว็บ) ใช้ปุ่ม **"เปิดหน้า Exchange ในเบราว์เซอร์"** แทน
+
+ใช้ใน terminal ก็ได้:
+
+```bash
+py -m poe_price.market                              # สรุปตลาด
+py -m poe_price.market --mode volume --min-volume 100 --unit exalted
+py -m poe_price.market buy "Orb of Chance" 50       # ซื้อสมมติ
+py -m poe_price.market trades                       # ดูกำไร/ขาดทุน
+py -m poe_price.market sell 1                       # ขายสมมติรายการ #1
+py -m poe_price.market book "Orb of Chance"         # ราคาซื้อ/ขายได้ทันทีใน Exchange ของ GGG
+py -m poe_price.market buy "Orb of Chance" 50 --real   # ซื้อสมมติที่ราคาจริงใน Exchange
+```
 
 ---
 
@@ -165,7 +235,12 @@ poe_price/
   normalizer.py  ปรับชื่อให้เป็นมาตรฐาน (API กับ OCR match กันได้)
   client.py      ยิง poe.ninja PoE2 exchange API + parse JSON
   matcher.py     fuzzy matching: gem -> exact -> prefix -> fuzzy (Levenshtein)
-  repository.py  cache + auto-refresh 30 นาที + ค้นราคา (get / match)
+  repository.py  cache + auto-refresh ตามรอบ cache ของ poe.ninja (ETag/304) + ค้นราคา (get / match)
+  history.py     ประวัติราคาในเครื่อง (jsonl ต่อลีก, 30 วัน)
+  market.py      สรุปตลาด (ขึ้น/ลง/วอลุ่ม/เทียบเฉลี่ย) + CLI เทรดสมมติ
+  paper.py       เทรดสมมติ (จดราคาซื้อ/ขาย คิดกำไรเทียบถือ divine/exalted)
+  exchange.py    ราคาซื้อ/ขายได้ทันทีจาก Currency Exchange ของ GGG (order book, เปิดเอง)
+  market_window.py  หน้าต่าง "ตลาด & เทรดสมมติ" (ttk)
   capture.py     จับภาพหน้าจอด้วย ctypes ล้วน
   ocr/           อ่านข้อความจากภาพ (pluggable engine: base.py + windows_ocr.py)
   scan.py        รวม capture + OCR + match
@@ -184,7 +259,7 @@ tests/           เทสต์ offline (ไม่ยิงเน็ต/ไม�
 ```python
 from poe_price import PriceRepository
 
-repo = PriceRepository(league="Forbidden Rites")
+repo = PriceRepository(league="Conquerors of Wraeclast")
 repo.fetch()
 entry = repo.get("Divine Orb")          # exact -> PriceEntry | None
 result = repo.match("divlne orb")       # fuzzy: ทนชื่อเพี้ยน (สำหรับ OCR)
@@ -205,15 +280,23 @@ py -m unittest discover -s tests -v
 ดึง 14 หมวด (type ภายในบางตัวไม่ตรง slug): `Currency`, `Fragments`, `UncutGems`,
 `LineageSupportGems`, `Essences`, `SoulCores`, `Idols`, `Runes`, `Expedition`,
 `Verisium`, `Ritual`, `Abyss`, `Breach`, `Delirium`. ราคาแปลงเป็น divine /
-exalted / chaos ผ่าน `core.rates`. การจับคู่ชื่อ: gem (ปักหมุดชนิด+เลเวล) → exact →
-prefix (≥10 ตัว) → fuzzy Levenshtein (>0.84) + แก้ OCR อ่านเลขเพี้ยน (1↔l/I) ใน parse_quantity
+exalted / chaos ผ่าน `core.rates`.
+
+ของแบบชิ้นใช้ `GET https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=<ลีก>&type=<หมวด>`
+(`UniqueWeapons`, `UniqueArmours`, `UniqueAccessories`, `UniqueJewels`, `UniqueFlasks`,
+`UniqueCharms`, `UniqueTablets`, `PrecursorTablets`) — `core.rates` แบบเดียวกัน.
+
+การจับคู่ชื่อ: gem (ปักหมุดชนิด+เลเวล) → exact (currency) → unique (ชื่อ / ชื่อ+base,
+เลือก variant) → precursor tablet (base ล้วน = ช่วงราคา, magic = ราคา Magic) →
+prefix (≥10 ตัว) → fuzzy Levenshtein (>0.84; unique ต้อง ≥8 ตัวและ >0.88) +
+แก้ OCR อ่านเลขเพี้ยน (1↔l/I) ใน parse_quantity
 
 ---
 
 # เครดิต & ข้อมูลราคา (Credits)
 
 ข้อมูลราคาทั้งหมดมาจาก **[poe.ninja](https://poe.ninja/poe2)** — ขอบคุณที่ทำข้อมูลเศรษฐกิจ
-PoE2 ให้ชุมชนใช้ฟรี 🙏 โปรแกรมนี้ดึงข้อมูลแบบ **เบามือ** (cache + รีเฟรชทุก 30 นาที,
+PoE2 ให้ชุมชนใช้ฟรี 🙏 โปรแกรมนี้ดึงข้อมูลแบบ **เบามือ** (cache + รีเฟรชตามรอบ cache ของ poe.ninja ส่ง ETag ข้อมูลไม่เปลี่ยน = 304,
 อ่านอย่างเดียว ไม่ redistribute) โปรแกรมนี้ไม่ได้สังกัด poe.ninja หรือ Grinding Gear Games
 
 # สนับสนุน (Support)

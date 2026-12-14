@@ -1,9 +1,11 @@
 """PriceRepository — เก็บราคาในหน่วยความจำ + cache + auto-refresh.
 
 หน้าที่:
-  - ดึงทุก exchange type พร้อมกัน (concurrent) แล้ว merge เป็น snapshot เดียว
+  - ดึงทุก exchange type + ของแบบชิ้น (unique/tablet) พร้อมกัน (concurrent) แล้ว merge เป็น snapshot เดียว
   - เผยแพร่ snapshot แบบ atomic (อ่านระหว่าง refresh ไม่เห็นข้อมูลครึ่ง ๆ กลาง ๆ)
-  - auto-refresh ทุก 30 นาทีด้วย background thread
+  - auto-refresh เบื้องหลัง ตามรอบ cache ของ poe.ninja: แต่ละหมวดถูกดึงใหม่ตอน cache
+    ของหมวดนั้นหมดอายุ (Cache-Control max-age - Age) ไม่บอกอายุ = ทุก 30 นาที
+    ส่ง ETag เดิมไปด้วย ข้อมูลไม่เปลี่ยน = ได้ 304 (เบามาก) แล้วใช้ของเดิม
   - ค้นราคาด้วยชื่อไอเทม (normalize ให้อัตโนมัติ)
 
 ใช้ standard library ล้วน: threading + concurrent.futures.
@@ -15,29 +17,58 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .client import EXCHANGE_TYPES, fetch_type
+from .client import (EXCHANGE_TYPES, ITEM_TYPES, TABLET_TYPE, Fetched,
+                     fetch_exchange, fetch_items)
 from .matcher import MatchResult, resolve
-from .models import PriceEntry, PriceSnapshot
+from .models import ItemPrice, PriceEntry, PriceSnapshot
+from .normalizer import normalize
 
-DEFAULT_REFRESH_SECONDS = 30 * 60  # 30 นาที ตามต้นฉบับ
+DEFAULT_REFRESH_SECONDS = 30 * 60  # 30 นาที ตามต้นฉบับ (ใช้เมื่อ poe.ninja ไม่บอกอายุ cache)
+MIN_REFRESH_SECONDS = 60           # ไม่ยิงถี่กว่านาทีละครั้ง ไม่ว่า header จะบอกอะไร
+RETRY_SECONDS = 5 * 60             # หมวดที่ดึงพลาด ลองใหม่ใน 5 นาที (ใช้ราคาเดิมไปก่อน)
+CACHE_SLACK_SECONDS = 15           # รอหลัง cache หมดอายุนิดหน่อย ให้ poe.ninja สร้างชุดใหม่ทัน
+DUE_WINDOW_SECONDS = 60            # หมวดที่จะครบกำหนดในอีก <= 60 วิ ดึงไปพร้อมกันเลย
+
+
+def refresh_delay(fresh_for: float | None, interval: float = DEFAULT_REFRESH_SECONDS) -> float:
+    """อีกกี่วินาทีควรดึงหมวดนี้ใหม่: ตอน cache ของ poe.ninja หมดอายุ (+เผื่อ) แต่ไม่ถี่กว่า
+    MIN_REFRESH_SECONDS และไม่ห่างกว่า interval. ไม่รู้อายุ cache -> interval."""
+    if fresh_for is None:
+        return interval
+    return max(MIN_REFRESH_SECONDS, min(interval, fresh_for + CACHE_SLACK_SECONDS))
 _EMPTY = PriceSnapshot(prices={}, keys_by_length={}, fetched_at=None)
 
 
 class PriceRepository:
     def __init__(
         self,
-        league: str = "Forbidden Rites",
+        league: str = "Conquerors of Wraeclast",
         timeout: float = 30.0,
         types: tuple[str, ...] | None = None,
+        item_types: tuple[str, ...] | None = None,
+        fetch_exchange=fetch_exchange,
+        fetch_items=fetch_items,
+        clock=time.monotonic,
+        interval: float = DEFAULT_REFRESH_SECONDS,
     ) -> None:
         self.league = league
         self.timeout = timeout
         self.types = types if types is not None else EXCHANGE_TYPES
+        self.item_types = item_types if item_types is not None else ITEM_TYPES
         self._lock = threading.Lock()
         self._snapshot = _EMPTY
         self._generation = 0
         self._timer: threading.Timer | None = None
         self._on_update: list = []
+        # ฉีดได้ในเทสต์ (offline): ตัวดึงแต่ละแบบ + นาฬิกา
+        self._fetch_exchange = fetch_exchange
+        self._fetch_items = fetch_items
+        self._clock = clock
+        self.interval = interval
+        # cache ต่อหมวด: (kind, type) -> [etag, data, due] (due = เวลา clock ที่ควรดึงใหม่)
+        self._cache: dict[tuple[str, str], list] = {}
+        self._cache_league: str | None = None
+        self._fetch_lock = threading.Lock()  # fetch ทีละรอบ (auto-refresh กับกด refresh ชนกันได้)
 
     # ---- อ่านสถานะ (thread-safe) -------------------------------------------
 
@@ -68,19 +99,68 @@ class PriceRepository:
 
     # ---- ดึงราคา -----------------------------------------------------------
 
-    def fetch(self) -> PriceSnapshot:
-        """ดึงทุก type พร้อมกัน, merge, แล้ว publish snapshot ใหม่. คืน snapshot นั้น.
-        type ไหน fail จะถูกข้าม (log) ไม่ทำให้ทั้งก้อนพัง."""
-        with ThreadPoolExecutor(max_workers=max(1, len(self.types))) as pool:
-            results = list(pool.map(self._safe_fetch_type, self.types))
+    def fetch(self, only_due: bool = False) -> PriceSnapshot:
+        """ดึงราคา, merge, แล้ว publish snapshot ใหม่. คืน snapshot นั้น.
 
+        only_due=False (ค่าเริ่มต้น เช่นตอนเปิดโปรแกรม/กด refresh): ถามทุกหมวด
+        only_due=True (auto-refresh): ถามเฉพาะหมวดที่ cache ของ poe.ninja หมดอายุแล้ว
+        ทุกหมวดส่ง ETag เดิมไป — ข้อมูลไม่เปลี่ยน = 304 ใช้ของเดิม.
+        หมวดไหน fail จะใช้ข้อมูลเดิมของหมวดนั้น (ถ้ามี) แล้วลองใหม่ใน RETRY_SECONDS."""
+        with self._fetch_lock:
+            if self._cache_league != self.league:  # เปลี่ยนลีก = ข้อมูลเดิมใช้ไม่ได้
+                self._cache.clear()
+                self._cache_league = self.league
+            now = self._clock()
+            jobs = [("exchange", t) for t in self.types] + [("items", t) for t in self.item_types]
+            if only_due:
+                jobs = [j for j in jobs if self._due(j) <= now + DUE_WINDOW_SECONDS]
+            if jobs:
+                with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+                    fetched = list(pool.map(self._fetch_one, jobs))
+                for job, result in zip(jobs, fetched):
+                    self._store(job, result, now)
+            return self._publish()
+
+    def _due(self, job: tuple[str, str]) -> float:
+        entry = self._cache.get(job)
+        return entry[2] if entry else float("-inf")
+
+    def _fetch_one(self, job: tuple[str, str]) -> Fetched | None:
+        kind, name = job
+        entry = self._cache.get(job)
+        # ส่ง etag เฉพาะเมื่อมีข้อมูลเดิมให้ใช้ตอนได้ 304
+        etag = entry[0] if entry and entry[1] is not None else None
+        fetcher = self._fetch_exchange if kind == "exchange" else self._fetch_items
+        try:
+            return fetcher(self.league, name, self.timeout, etag=etag)
+        except Exception as exc:
+            print(f"[PriceRepository] {exc}")
+            return None
+
+    def _store(self, job: tuple[str, str], result: Fetched | None, now: float) -> None:
+        entry = self._cache.setdefault(job, [None, None, now])
+        if result is None:  # fail -> ใช้ของเดิม แล้วลองใหม่เร็ว ๆ
+            entry[2] = now + min(RETRY_SECONDS, self.interval)
+            return
+        if result.data is not None:  # 304 -> data None = ของเดิมยังใช้ได้
+            entry[1] = result.data
+        entry[0] = result.etag
+        entry[2] = now + refresh_delay(result.fresh_for, self.interval)
+
+    def _publish(self) -> PriceSnapshot:
         merged: dict[str, PriceEntry] = {}
-        for partial in results:
-            merged.update(partial)
+        item_results: list[tuple[str, list[ItemPrice]]] = []
+        for kind, name in [("exchange", t) for t in self.types]:
+            data = (self._cache.get((kind, name)) or [None, None])[1]
+            if data:
+                merged.update(data)
+        for name in self.item_types:
+            data = (self._cache.get(("items", name)) or [None, None])[1]
+            item_results.append((name, data or []))
+        uniques, tablets = build_item_index(item_results)
 
-        # ถ้าดึงรอบนี้ไม่ได้อะไรเลย (น่าจะเน็ตหลุดชั่วคราว) แต่เคยมีราคาแล้ว -> คงราคาเดิมไว้
-        # ไม่งั้น auto-refresh ที่พลาดจะทำให้ราคาหายหมดจนกว่าจะถึงรอบถัดไป
-        if not merged and self.item_count > 0:
+        # ถ้าไม่มีข้อมูลเลยแต่เคยมีราคาแล้ว (ไม่น่าเกิดเพราะ fail ใช้ของเดิม) -> คงราคาเดิมไว้
+        if not merged and not uniques and not tablets and self.item_count > 0:
             print("[PriceRepository] refresh ได้ 0 รายการ (เน็ตหลุด?) — คงราคาเดิมไว้")
             return self.snapshot
 
@@ -92,6 +172,9 @@ class PriceRepository:
             prices=merged,
             keys_by_length=keys_by_length,
             fetched_at=time.time(),
+            uniques=uniques,
+            tablets=tablets,
+            unique_keys_by_length=keys_by_len(uniques),
         )
         with self._lock:
             self._snapshot = snapshot
@@ -104,32 +187,40 @@ class PriceRepository:
                 print(f"[PriceRepository] on_update callback failed: {exc}")
         return snapshot
 
-    def _safe_fetch_type(self, exchange_type: str) -> dict[str, PriceEntry]:
-        try:
-            return fetch_type(self.league, exchange_type, self.timeout)
-        except Exception as exc:
-            print(f"[PriceRepository] {exc}")
-            return {}
+    def next_refresh_in(self) -> float:
+        """อีกกี่วินาทีถึงรอบ auto-refresh ถัดไป (หมวดที่ครบกำหนดเร็วที่สุด)."""
+        with self._fetch_lock:
+            dues = [entry[2] for entry in self._cache.values()]
+        if not dues:
+            return self.interval
+        wait = min(dues) - self._clock()
+        return max(MIN_REFRESH_SECONDS, min(self.interval, wait))
 
     # ---- auto-refresh ------------------------------------------------------
 
-    def start_auto_refresh(self, interval: float = DEFAULT_REFRESH_SECONDS) -> None:
-        """ดึงทันที 1 ครั้ง แล้วตั้งให้ดึงซ้ำทุก ๆ interval วินาทีเบื้องหลัง."""
+    def start_auto_refresh(self, interval: float | None = None) -> None:
+        """ดึงทันที 1 ครั้ง แล้วดึงซ้ำเบื้องหลังตามรอบ cache ของแต่ละหมวด
+        (ไม่ห่างกว่า interval วินาที; ค่าเริ่มต้น 30 นาที)."""
+        if interval is not None:
+            self.interval = interval
         self.fetch()
-        self._schedule(interval)
+        self._schedule()
 
-    def _schedule(self, interval: float) -> None:
-        timer = threading.Timer(interval, self._tick, args=(interval,))
+    def _schedule(self) -> None:
+        timer = threading.Timer(self.next_refresh_in(), self._tick)
         timer.daemon = True
         with self._lock:
             self._timer = timer
         timer.start()
 
-    def _tick(self, interval: float) -> None:
+    def _tick(self) -> None:
         try:
-            self.fetch()
+            self.fetch(only_due=True)
         finally:
-            self._schedule(interval)
+            with self._lock:
+                stopped = self._timer is None
+            if not stopped:
+                self._schedule()
 
     def stop(self) -> None:
         with self._lock:
@@ -158,3 +249,35 @@ class PriceRepository:
 
     def __exit__(self, *exc) -> None:
         self.stop()
+
+
+def keys_by_len(keys) -> dict[int, list[str]]:
+    """จัด key ตามความยาว (index ให้ fuzzy matcher)."""
+    out: dict[int, list[str]] = {}
+    for key in keys:
+        out.setdefault(len(key), []).append(key)
+    return out
+
+
+def build_item_index(
+    item_results: list[tuple[str, list[ItemPrice]]],
+) -> tuple[dict[str, tuple[ItemPrice, ...]], dict[str, dict[str, ItemPrice]]]:
+    """จัดของแบบชิ้นเป็น index สำหรับ matcher (ฟังก์ชันบริสุทธิ์):
+      - uniques: ชื่อ unique (normalize) -> ทุก variant เรียงจากของที่ลงขายมากสุด
+      - tablets: base ของ precursor tablet (normalize) -> {rarity -> ItemPrice}"""
+    grouped: dict[str, list[ItemPrice]] = {}
+    tablets: dict[str, dict[str, ItemPrice]] = {}
+    for item_type, items in item_results:
+        for item in items:
+            if item_type == TABLET_TYPE:
+                key = normalize(item.base_type or item.name)
+                if key and item.variant:
+                    tablets.setdefault(key, {})[item.variant] = item
+            else:
+                key = normalize(item.name)
+                if key:
+                    grouped.setdefault(key, []).append(item)
+    uniques = {
+        k: tuple(sorted(v, key=lambda it: it.listings, reverse=True)) for k, v in grouped.items()
+    }
+    return uniques, tablets

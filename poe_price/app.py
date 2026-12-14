@@ -2,19 +2,22 @@
 
 ผูกทุกชิ้นเข้าด้วยกัน:
   - PriceRepository  : ดึง/รีเฟรชราคาเบื้องหลัง
-  - HotkeyListener   : F5 toggle แสดง/ซ่อนราคา, F4 ล็อกพื้นที่, F6 สลับหน่วยเงิน, Ctrl+Alt+Q ออก
-  - one-shot scan    : กด F5 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
+  - HotkeyListener   : F9 แสดง/ซ่อนราคา, F6 สลับหน่วยเงิน (สองปุ่มนี้เปลี่ยนได้ใน Settings),
+                       F8 เปิดหน้าตั้งค่า, Ctrl+Alt+Q ออก
+  - one-shot scan    : กด F9 = จับภาพ -> OCR -> จับคู่ราคา "ครั้งเดียว" แล้วค้างไว้ (ไม่วน = ไม่กะพริบ)
   - Overlay (Tk)     : วาดราคาข้างขวาของแต่ละชิ้น
+  - Ctrl+C mode      : ผู้เล่นกด Ctrl+C บนไอเทม (ฟีเจอร์ของเกม) -> อ่าน clipboard -> popup ราคาข้างเมาส์
 
 threading: Tk อยู่ main thread เท่านั้น. hotkey/worker thread สื่อสารกลับ Tk
 ผ่าน queue ที่ Tk คอยอ่านด้วย root.after — กัน race และไม่แตะ Tk ข้าม thread.
 
-ความปลอดภัย: โปรแกรมแค่จับ "ภาพหน้าจอ" + คุยกับ poe.ninja ผ่าน HTTPS เท่านั้น
+ความปลอดภัย: โปรแกรมแค่จับ "ภาพหน้าจอ" + อ่าน clipboard + คุยกับ poe.ninja ผ่าน HTTPS เท่านั้น
 ไม่อ่าน/เขียนหน่วยความจำเกม ไม่ยิงคีย์/คลิกเข้าเกม ไม่ดักแพ็กเก็ต. ดู SECURITY.md
 """
 
 from __future__ import annotations
 
+import os
 import queue
 import threading
 import time
@@ -45,6 +48,13 @@ class App:
         # พิกัด calibration/capture/overlay จะไม่ตรงกัน
         set_dpi_aware()
         self.repo = PriceRepository(league=config.league)
+        # ประวัติราคาในเครื่อง (หน้าตลาด) — บันทึกทุกครั้งที่ได้ราคาชุดใหม่ (callback บน thread ของ repo)
+        from .config import data_dir
+        from .history import PriceHistory
+
+        self.history = PriceHistory(os.path.join(data_dir(), "history"))
+        self.repo.on_update(lambda snap: self.history.record(self.repo.league, snap))
+        self._market_win = None
         self.overlay = Overlay(alpha=config.window_alpha)
         self.queue: queue.Queue = queue.Queue()
         self._engine = None
@@ -54,6 +64,12 @@ class App:
         self._busy = False          # กำลังสแกนอยู่ (กันกดซ้อน)
         self._last_rows = None       # ผลสแกนล่าสุด (re-render ตอนสลับหน่วยเงินโดยไม่ต้องสแกนใหม่)
         self._leagues: list[str] | None = None  # รายชื่อลีกจาก poe.ninja (None = ยังดึงไม่ได้ -> ใช้ fallback)
+        # โหมด Ctrl+C: เลข sequence ของ clipboard ล่าสุดที่เห็น + popup ที่โชว์อยู่
+        self._clip_seq: int | None = None
+        self._quote = None              # (Quote, (x, y)) ที่โชว์อยู่ — วาดใหม่ตอนสลับหน่วยเงิน
+        self._quote_hide = None         # id ของ root.after ที่จะซ่อน popup
+        self._quote_token = 0           # เพิ่มทุกครั้งที่กด Ctrl+C — ผล trade ของชิ้นเก่าจะถูกทิ้ง
+        self._trade = None              # TradeClient (สร้างเมื่อใช้ครั้งแรก; เก็บ cache/rate limit ไว้)
 
     # ---- lifecycle ---------------------------------------------------------
 
@@ -64,24 +80,44 @@ class App:
         self._status(f"กำลังดึงราคาครั้งแรก ({self.config.league})… รอสักครู่")
         self.overlay.root.after(50, self._poll)
         self.overlay.root.after(150, lambda: threading.Thread(target=self._initial_fetch, daemon=True).start())
+        self.overlay.root.after(300, self._poll_clipboard)
         self.overlay.root.mainloop()
 
     def _initial_fetch(self) -> None:
-        """ดึงราคาครั้งแรก + ตั้ง auto-refresh ทุก 30 นาที. รายงานผลจริงผ่าน status."""
-        self.repo.start_auto_refresh()
-        # ดึงรายชื่อลีกไว้เติมดรอปดาวน์ในหน้า Settings — พลาดได้ไม่เป็นไร (มี fallback)
-        try:
-            from .client import PriceFetchError, fetch_leagues
-            self.queue.put(("leagues", fetch_leagues()))
-        except PriceFetchError:
-            pass
+        """ดึงราคาครั้งแรก + ตั้ง auto-refresh (ตามรอบ cache ของ poe.ninja). รายงานผลจริงผ่าน status."""
+        # ดึงรายชื่อลีก "ก่อน" ราคา — ถ้าลีกใน config ปิดไปแล้ว จะได้ย้ายลีกก่อนดึงราคาลีกเก่าทิ้งเปล่า ๆ
         c = self.config
+        migrated = self._fetch_leagues_and_migrate(c.league)
+        note = ""
+        if migrated:
+            # ตั้ง repo จากตรงนี้เลย (ยังไม่เริ่ม auto-refresh) — config จะถูกอัปเดตบน Tk thread
+            self.repo.league = migrated[1]
+            note = f" · ลีก {migrated[0]} ปิดแล้ว ย้ายไป {migrated[1]} ให้อัตโนมัติ"
+        self.repo.start_auto_refresh()
         n = self.repo.item_count
         if n > 0:
             self.queue.put(("status", f"พร้อม! ได้ราคา {n} รายการ — {c.toggle_key} แสดง/ซ่อน · "
-                                       f"{c.currency_key} หน่วยเงิน · F8 ตั้งค่า"))
+                                       f"{c.currency_key} หน่วยเงิน · F8 ตั้งค่า{note}"))
         else:
             self.queue.put(("status", "ดึงราคาไม่ได้ (เช็คเน็ต/ชื่อลีก) — กด F8 → 'ดึงราคาใหม่ตอนนี้'"))
+
+    def _fetch_leagues_and_migrate(self, league: str) -> tuple[str, str] | None:
+        """(รันบน background thread) ดึงรายชื่อลีกไปเติมดรอปดาวน์ใน Settings และเช็คว่า
+        ลีก `league` ปิดไปแล้วไหม. ถ้าปิด -> ส่ง "league_migrated" ให้ Tk thread อัปเดต config
+        แล้วคืน (ลีกเก่า, ลีกใหม่); ไม่งั้นคืน None. ดึงพลาดได้ไม่เป็นไร (มี fallback)."""
+        from .client import PriceFetchError, fetch_league_index, pick_migration
+
+        try:
+            current, old = fetch_league_index()
+        except PriceFetchError:
+            return None
+        self.queue.put(("leagues", current))
+        target = pick_migration(league, current, old)
+        if target is None:
+            return None
+        print(f"[App] ลีก {league} ปิดแล้ว -> ย้ายไป {target}")
+        self.queue.put(("league_migrated", (league, target)))
+        return league, target
 
     def _start_hotkeys(self) -> None:
         """สร้าง+เริ่ม HotkeyListener จากปุ่มใน config (เรียกซ้ำได้ตอนเปลี่ยนปุ่ม)."""
@@ -151,6 +187,16 @@ class App:
                     self._status(payload)
                 elif action == "leagues":
                     self._leagues = payload
+                elif action == "league_migrated":
+                    self._apply_league_migration(*payload)
+                elif action == "quote_mods":
+                    token, rows = payload
+                    if self._quote is not None and token == self._quote_token:
+                        from dataclasses import replace
+
+                        quote, pos = self._quote
+                        self._quote = (replace(quote, mods=rows), pos)
+                        self._draw_quote()
         except queue.Empty:
             pass
         if self._running:
@@ -177,7 +223,118 @@ class App:
         self.config.save()
         if self._showing and self._last_rows is not None:
             self._render_rows()  # วาดใหม่จากผลเดิม ไม่ต้องสแกนใหม่
+        if self._quote is not None:
+            self._draw_quote()
         self._status(f"หน่วยเงิน: {self.config.currency} — {self.config.currency_key} สลับ")
+
+    # ---- โหมด Ctrl+C (อ่าน clipboard) ---------------------------------------
+
+    _QUOTE_SECONDS = 10  # popup ราคาค้างกี่วินาที
+
+    def _poll_clipboard(self) -> None:
+        """(Tk thread) เช็คว่า clipboard เปลี่ยนไหม ทุก 250ms — เช็คแค่เลข sequence (ถูกมาก)
+        อ่านข้อความจริงเฉพาะตอนเปลี่ยน. ครั้งแรกแค่จำเลขไว้ (ไม่ตีราคาของที่ค้างใน clipboard)."""
+        try:
+            from .clipboard import clipboard_sequence
+
+            seq = clipboard_sequence()
+            if self._clip_seq is not None and seq != self._clip_seq and self.config.clipboard_watch:
+                self._on_clipboard_change()
+            self._clip_seq = seq
+        except Exception as exc:  # อย่าให้ loop นี้ตาย
+            print(f"[App] clipboard: {exc}")
+        if self._running:
+            self.overlay.root.after(250, self._poll_clipboard)
+
+    def _on_clipboard_change(self) -> None:
+        from tkinter import TclError
+
+        from .clipboard import cursor_pos
+        from .item_text import looks_like_item, parse_item_text
+        from .quote import quote_item
+
+        try:
+            text = self.overlay.root.clipboard_get()
+        except TclError:
+            return  # clipboard ไม่ใช่ข้อความ (รูป/ไฟล์) — ไม่สนใจ
+        if not looks_like_item(text):
+            return  # ไม่ใช่ไอเทมจากเกม — ไม่เก็บ ไม่ log เนื้อหา
+        item = parse_item_text(text)
+        if item is None:
+            return
+        quote = quote_item(self.repo.snapshot, item)
+        self._quote_token += 1
+        if (self.config.trade_lookup and item.is_tablet and item.mods
+                and item.rarity in ("Magic", "Rare")):
+            from dataclasses import replace
+
+            from .quote import ModQuote
+            from .trade import WHOLE_ITEM_LABEL
+
+            placeholders = (ModQuote(WHOLE_ITEM_LABEL),) + tuple(ModQuote(m) for m in item.mods)
+            quote = replace(quote, mods=placeholders)
+            token = self._quote_token
+            self._get_trade()  # สร้างบน Tk thread ที่เดียว (worker หลายตัวใช้ร่วมกัน)
+            threading.Thread(target=self._trade_lookup, args=(token, item), daemon=True).start()
+        self._quote = (quote, cursor_pos())
+        self._draw_quote()
+
+    def _trade_lookup(self, token: int, item) -> None:
+        """(worker thread) ถามราคาราย mod ของ tablet แล้วส่งผลกลับ Tk ผ่าน queue ทีละขั้น."""
+        from .trade import tablet_mod_quotes
+
+        try:
+            tablet_mod_quotes(
+                self._trade, self.repo.league, item, self.repo.snapshot,
+                on_update=lambda rows: self.queue.put(("quote_mods", (token, rows))),
+                # กด Ctrl+C ชิ้นใหม่ / popup ปิดไปแล้ว -> เลิกถาม (ไม่เปลือง rate limit)
+                should_stop=lambda: token != self._quote_token or self._quote is None,
+            )
+        except Exception as exc:  # อย่าให้ worker ตายเงียบ
+            print(f"[App] trade lookup: {exc}")
+
+    def _draw_quote(self) -> None:
+        from .quote import market_line
+        from .scan import format_price
+
+        quote, (x, y) = self._quote
+        unit = self.config.currency
+        price = format_price(quote.result, unit, quote.quantity) if quote.priced else ""
+        color = "#e8d9a8" if (quote.result.approx or quote.result.high) else "#ffd56b"
+        mods = [(m.text, self._mod_price_text(m)) for m in quote.mods]
+        market = market_line(quote.result) if quote.priced else None
+        self.overlay.draw_quote_panel(quote.title, price, unit if price else None,
+                                      list(quote.notes), mods, x, y, price_color=color,
+                                      market=market)
+        if self._quote_hide is not None:
+            self.overlay.root.after_cancel(self._quote_hide)
+        # ยังรอราคาราย mod อยู่ -> ค้างนานขึ้น (trade อาจต้องรอ rate limit)
+        loading = any(m.divine is None and not m.note for m in quote.mods)
+        seconds = self._QUOTE_SECONDS * (3 if loading else 1)
+        self._quote_hide = self.overlay.root.after(seconds * 1000, self._hide_quote)
+
+    def _mod_price_text(self, mod) -> str:
+        """ราคาราย mod ตามหน่วยที่เลือก + จำนวนรายการที่ใช้คิด เช่น "32 ex (10)"."""
+        from .scan import format_number
+
+        if mod.note:
+            return mod.note
+        if mod.divine is None:
+            return "…"
+        unit = self.config.currency
+        value = mod.divine
+        divine = self.repo.snapshot.prices.get("divine orb")
+        if unit != "divine" and divine is not None:
+            value *= divine.exalted_value if unit == "exalted" else divine.chaos_value
+        else:
+            unit = "divine"
+        short = {"divine": "div", "exalted": "ex", "chaos": "c"}[unit]
+        return f"{format_number(value, 3)} {short} ({mod.listings})"
+
+    def _hide_quote(self) -> None:
+        self._quote_hide = None
+        self._quote = None
+        self.overlay.clear_quote()
 
     # ---- settings ----------------------------------------------------------
 
@@ -186,7 +343,32 @@ class App:
 
         open_settings(self.overlay.root, self.config, self._apply_settings,
                       self._refresh_now, lambda: self.queue.put(("quit", None)),
-                      leagues=self._leagues)
+                      leagues=self._leagues, on_market=self._open_market)
+
+    def _open_market(self) -> None:
+        """หน้าต่างตลาด & เทรดสมมติ (เปิดซ้ำ = ดึงหน้าต่างเดิมขึ้นมา)."""
+        from .config import data_dir
+        from .market_window import open_market
+        from .paper import PaperBook
+
+        win = self._market_win
+        if win is not None and win.winfo_exists():
+            win.deiconify()
+            win.lift()
+            win.focus_force()
+            return
+        book = PaperBook(os.path.join(data_dir(), "paper_trades.json"))
+        self._market_win = open_market(self.overlay.root, self.repo, self.history, book,
+                                       self.config.currency, get_trade=self._get_trade,
+                                       trade_enabled=lambda: self.config.trade_lookup)
+
+    def _get_trade(self):
+        """TradeClient ตัวเดียวทั้งแอป (rate limit/cache ร่วมกัน) — สร้างบน Tk thread เท่านั้น."""
+        if self._trade is None:
+            from .trade import TradeClient
+
+            self._trade = TradeClient()
+        return self._trade
 
     def _apply_settings(self, new: dict) -> None:
         c = self.config
@@ -199,6 +381,8 @@ class App:
         c.toggle_key = new["toggle_key"]
         c.currency_key = new["currency_key"]
         c.window_alpha = new["window_alpha"]
+        c.clipboard_watch = new.get("clipboard_watch", c.clipboard_watch)
+        c.trade_lookup = new.get("trade_lookup", c.trade_lookup)
         c.save()
 
         self.overlay.set_alpha(c.window_alpha)
@@ -212,8 +396,19 @@ class App:
         else:
             self._status(f"บันทึกการตั้งค่าแล้ว ({c.currency})")
 
+    def _apply_league_migration(self, old: str, new: str) -> None:
+        """(Tk thread) ย้ายลีกที่ปิดแล้วไปลีกปัจจุบัน + บันทึก config."""
+        if self.config.league != old:
+            return  # ผู้ใช้เปลี่ยนลีกเองไปแล้วระหว่างนั้น — ไม่ทับ
+        self.config.league = new
+        self.config.save()
+        if self.repo.league != new:
+            # มาจากรอบ refresh (ราคาที่ได้ยังเป็นของลีกเก่า) — ดึงลีกใหม่ทันที
+            self.repo.league = new
+            self._refresh_now()
+
     def _refresh_now(self) -> None:
-        """ดึงราคาใหม่จาก poe.ninja ทันที (ไม่ต้องรอรอบ 30 นาที). เรียกจากปุ่มใน Settings."""
+        """ดึงราคาใหม่จาก poe.ninja ทันที (ไม่ต้องรอรอบ auto-refresh). เรียกจากปุ่มใน Settings."""
         self._status(f"กำลังดึงราคาลีก {self.config.league} ใหม่…")
         threading.Thread(target=self._refetch, daemon=True).start()
 
@@ -225,12 +420,9 @@ class App:
         except Exception as exc:
             self.queue.put(("status", f"ดึงราคาไม่ได้: {exc}"))
         # ถ้าตอนเปิดโปรแกรมดึงรายชื่อลีกพลาด (เน็ตล่มชั่วคราว) ลองใหม่ตอนกด refresh
+        # (รวมถึงเช็คย้ายลีกที่ปิดแล้วด้วย)
         if self._leagues is None:
-            try:
-                from .client import PriceFetchError, fetch_leagues
-                self.queue.put(("leagues", fetch_leagues()))
-            except PriceFetchError:
-                pass
+            self._fetch_leagues_and_migrate(self.repo.league)
 
     # ---- worker (รันบน background thread) ----------------------------------
 
@@ -329,10 +521,10 @@ class App:
                 if not e.has_market_data:
                     items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
                     continue
-                value = r.total(unit)
-                qty = f"{r.quantity}x " if r.quantity > 1 else ""
-                # text = ตัวเลขล้วน, unit = ไว้ให้ overlay เลือกไอคอน (ไม่โชว์เป็นตัวอักษร)
-                items.append(OverlayItem(x, y, f"{qty}{value:.4g}", unit=unit))
+                # text = ตัวเลขล้วน (ช่วง/~ สำหรับ unique-tablet), unit = ไว้ให้ overlay เลือกไอคอน
+                # ราคาประมาณใช้สีอ่อนลง ให้รู้ว่าไม่ชัวร์
+                color = "#e8d9a8" if (r.result.approx or r.result.high) else "#ffd56b"
+                items.append(OverlayItem(x, y, r.price_text(unit), unit=unit, color=color))
             elif r.result.is_gem:
                 items.append(OverlayItem(x, y, "?", color="#9aa0a6"))
         return items

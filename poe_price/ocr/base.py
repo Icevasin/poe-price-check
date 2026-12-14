@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from ..capture import Capture
+if TYPE_CHECKING:  # import จริงเฉพาะตอนเช็ค type — capture.py แตะ windll ตอน import
+    from ..capture import Capture  # (ทำให้เทสต์ที่ใช้แค่ OcrLine/OcrResult รันนอก Windows ได้)
 
 
 @dataclass(frozen=True, slots=True)

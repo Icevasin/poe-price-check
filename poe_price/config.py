@@ -26,7 +26,7 @@ def config_path() -> str:
 
 @dataclass
 class AppConfig:
-    league: str = "Forbidden Rites"  # ลีกปัจจุบัน (poe.ninja slug: forbiddenrites)
+    league: str = "Conquerors of Wraeclast"  # ลีกปัจจุบัน (poe.ninja slug: conquerorsofwraeclast)
     # พื้นที่จับภาพ (left, top, width, height); None = ยังไม่ได้ calibrate
     region: tuple[int, int, int, int] | None = None
     scan_interval: float = 1.0          # วินาทีต่อรอบสแกน
@@ -37,6 +37,10 @@ class AppConfig:
     # default เลี่ยง F5 (มักชนปุ่มในเกม) ใช้ F9/F6
     toggle_key: str = "F9"
     currency_key: str = "F6"
+    # กด Ctrl+C บนไอเทมในเกม (ฟีเจอร์ของเกม) -> โชว์ราคาข้างเมาส์. อ่าน clipboard อย่างเดียว
+    clipboard_watch: bool = True
+    # ราคาราย mod ของ tablet ผ่าน Trade API ของ GGG (pathofexile.com) — ปิดไว้ก่อน ต้องเปิดเอง
+    trade_lookup: bool = False
 
     def save(self, path: str | None = None) -> None:
         path = path or config_path()
@@ -58,7 +62,7 @@ class AppConfig:
             return cls()
         region = data.get("region")
         cfg = cls(
-            league=data.get("league", "Forbidden Rites"),
+            league=data.get("league", "Conquerors of Wraeclast"),
             region=tuple(region) if region else None,
             scan_interval=float(data.get("scan_interval", 1.0)),
             currency=data.get("currency", "divine"),
@@ -66,5 +70,7 @@ class AppConfig:
             window_alpha=int(data.get("window_alpha", 190)),
             toggle_key=data.get("toggle_key", "F9"),
             currency_key=data.get("currency_key", "F6"),
+            clipboard_watch=bool(data.get("clipboard_watch", True)),
+            trade_lookup=bool(data.get("trade_lookup", False)),
         )
         return cfg

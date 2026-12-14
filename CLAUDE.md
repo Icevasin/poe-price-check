@@ -15,8 +15,9 @@ py run.py                                  # run the full overlay app
 py run.py --selftest                       # verify OCR works (must print "SELFTEST OK")
 py -m unittest discover -s tests -v        # run all tests (offline: no network, no screen)
 py -m unittest tests.test_matcher -v       # run a single test module
-py -m poe_price "Forbidden Rites" -s "Divine Orb"   # CLI price lookup (no overlay)
-py -m poe_price.scan "Forbidden Rites"     # capture screen -> OCR -> prices in terminal
+py -m poe_price "Conquerors of Wraeclast" -s "Divine Orb"   # CLI price lookup (no overlay)
+py -m poe_price.scan "Conquerors of Wraeclast"     # capture screen -> OCR -> prices in terminal
+py -m poe_price.market                             # market summary; also: buy NAME QTY / trades / sell ID
 ```
 
 Build (.exe): double-click `build.bat` (onefile) or `build-onedir.bat` (onedir + zip + SHA256 — flagged far less by antivirus). Requires Python 3.13 on Windows 10/11.
@@ -33,8 +34,8 @@ Release: bump `__version__` in `poe_price/__init__.py`, update `.github/whats-ne
 
 Two strictly separated layers:
 
-1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 14 categories from the poe.ninja PoE2 exchange API, normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + 30-min auto-refresh + `get`/`match`). Keep this layer dependency-free.
-2. **Windows layer** — screen capture via raw ctypes/GDI (`capture.py`), OCR via the official Microsoft `winrt-*` bindings (`ocr/`, pluggable engine behind `ocr/base.py`), overlay via tkinter + ctypes window styles (`overlay.py`), global hotkeys via `RegisterHotKey` (`hotkeys.py`). `scan.py` chains capture → OCR → match. `app.py` wires everything.
+1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 14 categories from the poe.ninja PoE2 exchange API plus uniques/precursor tablets from the stash item-overview API (`ItemPrice`, indexed in `PriceSnapshot.uniques`/`.tablets`), normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + auto-refresh per category when poe.ninja's CDN cache expires — `max-age − Age`, else 30 min, clamped 60 s–30 min — with ETag/304 and failures keeping the old data; `get`/`match`). Exchange lines also carry `sparkline`/`volumePrimaryValue` and item lines `sparkLine`/`listingCount` → `PriceEntry.change_pct/change_days/volume_divine`, shown by `quote.market_line` in the Ctrl+C popup. Keep this layer dependency-free.
+2. **Windows layer** — screen capture via raw ctypes/GDI (`capture.py`), OCR via the official Microsoft `winrt-*` bindings (`ocr/`, pluggable engine behind `ocr/base.py`), overlay via tkinter + ctypes window styles (`overlay.py`), global hotkeys via `RegisterHotKey` (`hotkeys.py`). `scan.py` chains capture → OCR → match. `trade.py` (stdlib; opt-in) prices precursor-tablet mods via trade2 search/fetch with a header-driven `RateLimiter` and 1h cache; runs on a worker thread, results return via the queue. Ctrl+C mode: `clipboard.py` (sequence number + cursor via ctypes) → Tk `clipboard_get` → `item_text.py` (pure parser of the game's item copy text) → `quote.py` (pure pricing) → popup via `Overlay.draw_quote_panel`. Market & paper trading (F8 → button): `history.py` appends a currency price point per new snapshot (repo `on_update` callback, own lock; jsonl per league, 30 days), `market.py` (pure ranking + CLI), `paper.py` (`PaperBook`, P/L vs holding divine/exalted), `market_window.py` (ttk window, polls `repo.generation`). Paper trading only records numbers — it must never trade or send input to the game. `app.py` wires everything.
 
 The only third-party deps in the whole project are the `winrt-*` OCR bindings.
 
@@ -43,11 +44,11 @@ The only third-party deps in the whole project are the `winrt-*` OCR bindings.
 - **Threading:** tkinter lives on the main thread ONLY. Hotkey/worker threads communicate back exclusively through a `queue.Queue` that Tk polls with `root.after`. Never touch Tk objects from another thread.
 - **DPI:** `set_dpi_aware()` must be called **before** creating Tk (done in `App.__init__`), otherwise capture/overlay coordinates diverge on scaled displays.
 - **Overlay window styles:** `WS_EX_TRANSPARENT` (click-through) + `WS_EX_NOACTIVATE` (never steals focus from the game) are load-bearing safety properties documented in SECURITY.md — don't remove them.
-- **Matching order:** gem (type+level pinned) → exact → prefix (≥10 chars) → fuzzy Levenshtein (>0.84), plus OCR digit-confusion fixes (1↔l/I) in `parse_quantity`. Tests in `tests/` encode this behavior.
+- **Matching order:** gem (type+level pinned) → exact (currency) → unique (name or name+base; picks variant, `approx` when ambiguous/low listings) → precursor tablet (bare base = price range, magic name = Magic) → prefix (≥10 chars) → fuzzy Levenshtein (>0.84; uniques need ≥8 chars and >0.88), plus OCR digit-confusion fixes (1↔l/I) in `parse_quantity`. `scan._pin_unique_bases` pins a unique's variant from the base line under it. Tests in `tests/` encode this behavior.
 
 ### Security posture (from SECURITY.md — preserve it)
 
-The program only screenshots, OCRs, and talks HTTPS to poe.ninja (the single external URL, in `client.py`). It must never read/write game memory, inject/hook, send input to the game, sniff packets, add telemetry, or download-and-execute code. New features must stay inside "read-only screen overlay".
+The program only screenshots, OCRs, reads the clipboard after the player's own Ctrl+C, and talks HTTPS to poe.ninja (`client.py`) — plus the official GGG trade API on www.pathofexile.com (`trade.py`; Currency Exchange order books in `exchange.py`) only when the user opts in (`trade_lookup`, off by default) and only on an explicit user action (Ctrl+C on a tablet, or a button/CLI command in the market window), rate-limited per GGG's headers, no cookies/session, no browser impersonation (a 403 is reported, with a link to open the page in the browser), read-only (never places orders). Don't add other hosts. It must never read/write game memory, inject/hook, send input to the game, sniff packets, add telemetry, or download-and-execute code. New features must stay inside "read-only screen overlay".
 
 ## Tests
 

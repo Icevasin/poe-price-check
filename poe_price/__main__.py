@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     parser = argparse.ArgumentParser(prog="poe_price", description="PoE2 price helper (poe.ninja)")
-    parser.add_argument("league", nargs="?", default="Forbidden Rites", help='ชื่อลีก (ดีฟอลต์ "Forbidden Rites")')
+    parser.add_argument("league", nargs="?", default="Conquerors of Wraeclast", help='ชื่อลีก (ดีฟอลต์ "Conquerors of Wraeclast")')
     parser.add_argument("--search", "-s", metavar="NAME", help="ค้นราคาไอเทมตามชื่อ")
     parser.add_argument("--top", "-n", type=int, default=15, help="โชว์ N อันดับแพงสุด (ดีฟอลต์ 15)")
     args = parser.parse_args(argv)
@@ -53,10 +53,22 @@ def main(argv: list[str] | None = None) -> int:
             how = f'  [prefix -> "{result.key}"]'
         elif result.method == "gem":
             how = f'  [gem -> "{result.key}"]'
+        if result.item is not None:
+            it = result.item
+            how += f"  [{it.category}: {it.name} / {it.base_type}"
+            how += f" / {it.variant}" if it.variant else ""
+            how += f", ลงขาย {it.listings}]"
         if not entry.has_market_data:
             print(f'"{args.search}": รู้จักไอเทม แต่ยังไม่มีข้อมูลซื้อขาย{how}')
             return 0
-        print(f'"{args.search}":  {entry.divine_value:.4g} divine  ({entry.exalted_value:g} exalted){how}')
+        from .quote import market_line
+        from .scan import format_price
+
+        print(f'"{args.search}":  {format_price(result, "divine")} divine  '
+              f'({format_price(result, "exalted")} exalted){how}')
+        market = market_line(result)
+        if market:
+            print(f"  {market}")
         return 0
 
     priced = [(k, e) for k, e in snapshot.prices.items() if e.has_market_data]
