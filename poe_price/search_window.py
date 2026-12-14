@@ -52,7 +52,7 @@ def open_search(parent: tk.Misc) -> tk.Toplevel:
     # ---- Waystone ----------------------------------------------------------
     box = section("Waystone")
     label(box, 0, "Tier")
-    tier_row = ttk.Frame(box, style="Card.TFrame")
+    tier_row = ttk.Frame(box, style="Card.TFrame", borderwidth=0)
     tier_row.grid(row=0, column=1, sticky="w")
     tier_lo = var(tk.IntVar, TIER_MIN)
     tier_hi = var(tk.IntVar, TIER_MAX)
