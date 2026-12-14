@@ -85,7 +85,7 @@ def entry_value(entry, unit: str) -> float:
     return entry.divine_value
 
 
-def _num(value: float, sig: int) -> str:
+def format_number(value: float, sig: int = 4) -> str:
     """ตัวเลขสั้น ๆ: ทศนิยมตาม sig แต่ค่าหลักพันขึ้นไปโชว์เป็นจำนวนเต็ม (ไม่ใช่ 1.949e+04)."""
     if abs(value) >= 10 ** sig:
         return f"{value:.0f}"
@@ -100,9 +100,9 @@ def format_price(result: MatchResult, unit: str, quantity: int = 1) -> str:
     low = entry_value(result.entry, unit) * quantity
     if result.high is not None:
         high = entry_value(result.high, unit) * quantity
-        return f"{qty}{_num(low, 3)}–{_num(high, 3)}"
+        return f"{qty}{format_number(low, 3)}–{format_number(high, 3)}"
     mark = "~" if result.approx else ""
-    return f"{qty}{mark}{_num(low, 4)}"
+    return f"{qty}{mark}{format_number(low, 4)}"
 
 
 def scan_lines(repo: PriceRepository, ocr: OcrResult) -> list[ScanRow]:

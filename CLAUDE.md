@@ -34,7 +34,7 @@ Release: bump `__version__` in `poe_price/__init__.py`, update `.github/whats-ne
 Two strictly separated layers:
 
 1. **Price core** (`models.py`, `normalizer.py`, `client.py`, `matcher.py`, `repository.py`) — **zero dependencies**, pure stdlib. Fetches 14 categories from the poe.ninja PoE2 exchange API plus uniques/precursor tablets from the stash item-overview API (`ItemPrice`, indexed in `PriceSnapshot.uniques`/`.tablets`), normalizes names, fuzzy-matches OCR output. `PriceRepository` is the public entry (cache + 30-min auto-refresh + `get`/`match`). Keep this layer dependency-free.
-2. **Windows layer** — screen capture via raw ctypes/GDI (`capture.py`), OCR via the official Microsoft `winrt-*` bindings (`ocr/`, pluggable engine behind `ocr/base.py`), overlay via tkinter + ctypes window styles (`overlay.py`), global hotkeys via `RegisterHotKey` (`hotkeys.py`). `scan.py` chains capture → OCR → match. Ctrl+C mode: `clipboard.py` (sequence number + cursor via ctypes) → Tk `clipboard_get` → `item_text.py` (pure parser of the game's item copy text) → `quote.py` (pure pricing) → popup via `Overlay.draw_quote_panel`. `app.py` wires everything.
+2. **Windows layer** — screen capture via raw ctypes/GDI (`capture.py`), OCR via the official Microsoft `winrt-*` bindings (`ocr/`, pluggable engine behind `ocr/base.py`), overlay via tkinter + ctypes window styles (`overlay.py`), global hotkeys via `RegisterHotKey` (`hotkeys.py`). `scan.py` chains capture → OCR → match. `trade.py` (stdlib; opt-in) prices precursor-tablet mods via trade2 search/fetch with a header-driven `RateLimiter` and 1h cache; runs on a worker thread, results return via the queue. Ctrl+C mode: `clipboard.py` (sequence number + cursor via ctypes) → Tk `clipboard_get` → `item_text.py` (pure parser of the game's item copy text) → `quote.py` (pure pricing) → popup via `Overlay.draw_quote_panel`. `app.py` wires everything.
 
 The only third-party deps in the whole project are the `winrt-*` OCR bindings.
 
@@ -47,7 +47,7 @@ The only third-party deps in the whole project are the `winrt-*` OCR bindings.
 
 ### Security posture (from SECURITY.md — preserve it)
 
-The program only screenshots, OCRs, and talks HTTPS to poe.ninja (the single external URL, in `client.py`). It must never read/write game memory, inject/hook, send input to the game, sniff packets, add telemetry, or download-and-execute code. New features must stay inside "read-only screen overlay".
+The program only screenshots, OCRs, reads the clipboard after the player's own Ctrl+C, and talks HTTPS to poe.ninja (`client.py`) — plus the official GGG trade API on www.pathofexile.com (`trade.py`) only when the user opts in (`trade_lookup`, off by default), rate-limited per GGG's headers, no cookies/session. Don't add other hosts. It must never read/write game memory, inject/hook, send input to the game, sniff packets, add telemetry, or download-and-execute code. New features must stay inside "read-only screen overlay".
 
 ## Tests
 

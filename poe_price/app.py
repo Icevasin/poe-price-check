@@ -59,6 +59,8 @@ class App:
         self._clip_seq: int | None = None
         self._quote = None              # (Quote, (x, y)) ที่โชว์อยู่ — วาดใหม่ตอนสลับหน่วยเงิน
         self._quote_hide = None         # id ของ root.after ที่จะซ่อน popup
+        self._quote_token = 0           # เพิ่มทุกครั้งที่กด Ctrl+C — ผล trade ของชิ้นเก่าจะถูกทิ้ง
+        self._trade = None              # TradeClient (สร้างเมื่อใช้ครั้งแรก; เก็บ cache/rate limit ไว้)
 
     # ---- lifecycle ---------------------------------------------------------
 
@@ -178,6 +180,14 @@ class App:
                     self._leagues = payload
                 elif action == "league_migrated":
                     self._apply_league_migration(*payload)
+                elif action == "quote_mods":
+                    token, rows = payload
+                    if self._quote is not None and token == self._quote_token:
+                        from dataclasses import replace
+
+                        quote, pos = self._quote
+                        self._quote = (replace(quote, mods=rows), pos)
+                        self._draw_quote()
         except queue.Empty:
             pass
         if self._running:
@@ -244,8 +254,38 @@ class App:
         if item is None:
             return
         quote = quote_item(self.repo.snapshot, item)
+        self._quote_token += 1
+        if (self.config.trade_lookup and item.is_tablet and item.mods
+                and item.rarity in ("Magic", "Rare")):
+            from dataclasses import replace
+
+            from .quote import ModQuote
+            from .trade import WHOLE_ITEM_LABEL
+
+            placeholders = (ModQuote(WHOLE_ITEM_LABEL),) + tuple(ModQuote(m) for m in item.mods)
+            quote = replace(quote, mods=placeholders)
+            token = self._quote_token
+            if self._trade is None:  # สร้างบน Tk thread ที่เดียว (worker หลายตัวใช้ร่วมกัน)
+                from .trade import TradeClient
+
+                self._trade = TradeClient()
+            threading.Thread(target=self._trade_lookup, args=(token, item), daemon=True).start()
         self._quote = (quote, cursor_pos())
         self._draw_quote()
+
+    def _trade_lookup(self, token: int, item) -> None:
+        """(worker thread) ถามราคาราย mod ของ tablet แล้วส่งผลกลับ Tk ผ่าน queue ทีละขั้น."""
+        from .trade import tablet_mod_quotes
+
+        try:
+            tablet_mod_quotes(
+                self._trade, self.repo.league, item, self.repo.snapshot,
+                on_update=lambda rows: self.queue.put(("quote_mods", (token, rows))),
+                # กด Ctrl+C ชิ้นใหม่ / popup ปิดไปแล้ว -> เลิกถาม (ไม่เปลือง rate limit)
+                should_stop=lambda: token != self._quote_token or self._quote is None,
+            )
+        except Exception as exc:  # อย่าให้ worker ตายเงียบ
+            print(f"[App] trade lookup: {exc}")
 
     def _draw_quote(self) -> None:
         from .scan import format_price
@@ -259,14 +299,28 @@ class App:
                                       list(quote.notes), mods, x, y, price_color=color)
         if self._quote_hide is not None:
             self.overlay.root.after_cancel(self._quote_hide)
-        self._quote_hide = self.overlay.root.after(self._QUOTE_SECONDS * 1000, self._hide_quote)
+        # ยังรอราคาราย mod อยู่ -> ค้างนานขึ้น (trade อาจต้องรอ rate limit)
+        loading = any(m.divine is None and not m.note for m in quote.mods)
+        seconds = self._QUOTE_SECONDS * (3 if loading else 1)
+        self._quote_hide = self.overlay.root.after(seconds * 1000, self._hide_quote)
 
     def _mod_price_text(self, mod) -> str:
+        """ราคาราย mod ตามหน่วยที่เลือก + จำนวนรายการที่ใช้คิด เช่น "32 ex (10)"."""
+        from .scan import format_number
+
         if mod.note:
             return mod.note
         if mod.divine is None:
             return "…"
-        return f"{mod.divine:.3g} div"
+        unit = self.config.currency
+        value = mod.divine
+        divine = self.repo.snapshot.prices.get("divine orb")
+        if unit != "divine" and divine is not None:
+            value *= divine.exalted_value if unit == "exalted" else divine.chaos_value
+        else:
+            unit = "divine"
+        short = {"divine": "div", "exalted": "ex", "chaos": "c"}[unit]
+        return f"{format_number(value, 3)} {short} ({mod.listings})"
 
     def _hide_quote(self) -> None:
         self._quote_hide = None

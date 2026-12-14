@@ -160,6 +160,14 @@ popup ข้างเมาส์ ~10 วินาที. แม่นกว่�
 ช่วงราคา unique บน base นั้น), precursor tablet (ตาม rarity จริง), uncut gem (ตามเลเวล).
 โปรแกรมแค่ **อ่าน** clipboard ไม่กดปุ่มแทน — ปิดได้ในหน้าตั้งค่า (F8)
 
+#### ราคาราย mod ของ Tablet (เปิดเองใน Settings)
+
+ติ๊ก **"ราคาราย mod ของ Tablet"** ในหน้าตั้งค่า แล้วกด Ctrl+C บน precursor tablet แบบ magic/rare
+— popup จะทยอยโชว์ราคา **ทั้งชิ้น (mod ครบชุดนี้)** และ **ทีละ mod** โดยถาม Trade API ทางการของ GGG
+(pathofexile.com): ค่ากลางของรายการที่ถูกสุด ≤10 รายการ (ตัวเลขในวงเล็บ = จำนวนรายการที่ใช้คิด).
+ปิดไว้เป็นค่าเริ่มต้นเพราะต้องคุยกับเว็บที่ 2 — trade จำกัดจำนวนคำขอเข้ม ถ้าโดนจำกัด โปรแกรมจะหยุดถาม
+แล้วบอกว่าให้รอกี่วินาที (ผลเดิม cache ไว้ 1 ชั่วโมง). mod ที่ไม่รู้จักขึ้น "ไม่รู้จัก mod"
+
 ### Unique และ Tablet
 
 **Unique:** Weapons · Armours · Accessories · Jewels · Flasks · Charms · Unique Tablets
