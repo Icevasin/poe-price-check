@@ -280,10 +280,10 @@ def parse_response(raw: str) -> dict[str, PriceEntry]:
         primary_value = line.get("primaryValue")
         if primary_value is None:
             # poe.ninja รู้จักไอเทมแต่ยังไม่มีข้อมูลซื้อขาย — เก็บไว้แต่ mark ว่าไม่มีข้อมูล.
-            result[key] = PriceEntry(0.0, 0.0, has_market_data=False)
+            result[key] = PriceEntry(0.0, 0.0, has_market_data=False, name=name_map[line_id])
             continue
         result[key] = to_entry(float(primary_value), line.get("sparkline"),
-                               line.get("volumePrimaryValue"))
+                               line.get("volumePrimaryValue"), name=name_map[line_id])
 
     return result
 
@@ -314,7 +314,7 @@ def _entry_maker(obj: dict):
     exalted_per_primary = 1.0 if primary == "exalted" else float(rates.get("exalted") or 1.0)
     chaos_per_primary = 1.0 if primary == "chaos" else float(rates.get("chaos") or 0.0)
 
-    def to_entry(primary_value: float, spark=None, volume=None) -> PriceEntry:
+    def to_entry(primary_value: float, spark=None, volume=None, name: str = "") -> PriceEntry:
         change, days = sparkline_change(spark)
         volume_divine = (float(volume) * divine_per_primary
                          if isinstance(volume, (int, float)) else None)
@@ -325,6 +325,7 @@ def _entry_maker(obj: dict):
             change_pct=change,
             change_days=days,
             volume_divine=volume_divine,
+            name=name,
         )
 
     return to_entry

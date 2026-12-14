@@ -44,7 +44,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     win.resizable(False, False)
     f = _fonts()
 
-    txt = tk.Text(win, width=50, height=34, wrap="word", font=f["base"],
+    txt = tk.Text(win, width=50, height=38, wrap="word", font=f["base"],
                   bg="#ffffff", fg=_FG, padx=20, pady=16, relief="flat",
                   cursor="arrow", spacing2=2)
     txt.tag_configure("h", font=f["head"], foreground="#10508c", spacing1=12, spacing3=6)
@@ -66,6 +66,10 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
     add("ใช้ได้กับ currency, unique, tablet, uncut gem")
     add("•  ติ๊ก “ราคาราย mod ของ Tablet” = ถามราคาแยกทีละ mod จาก Trade ของ GGG")
     add("    (ช้ากว่า เพราะ trade จำกัดจำนวนคำขอ — ถ้าขึ้นให้รอ ก็รอตามที่บอก)")
+
+    add("ตลาด & เทรดสมมติ", "h")
+    add("F8 → “📈 ตลาด & เทรดสมมติ” — ดู currency ขึ้นแรง/ลงแรง/วอลุ่ม")
+    add("และลอง “ซื้อสมมติ” ไว้ดูกำไร/ขาดทุนภายหลัง (ไม่ซื้อขายจริง ไม่แตะเกม)")
 
     add("ปุ่มลัด", "h")
     add("F9     แสดง / ซ่อนราคา")
@@ -100,7 +104,7 @@ def open_help(parent: tk.Misc) -> tk.Toplevel:
 
 
 def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, on_quit=None,
-                  leagues: list[str] | None = None) -> tk.Toplevel:
+                  leagues: list[str] | None = None, on_market=None) -> tk.Toplevel:
     win = tk.Toplevel(parent)
     win.title("PoE Price Check — ตั้งค่า (Settings)")
     win.attributes("-topmost", True)
@@ -122,10 +126,18 @@ def open_settings(parent: tk.Misc, config: AppConfig, on_save, on_refresh=None, 
     def row_label(r: int, text: str) -> None:
         ttk.Label(frm, text=text, style="Lbl.TLabel").grid(row=r, column=0, sticky="w", **pad)
 
-    # ปุ่มวิธีใช้งาน (เด่นบนสุด — คนไม่อ่านหน้าเว็บจะได้เห็นในแอป)
-    ttk.Button(frm, text="📖  วิธีใช้งานโปรแกรม (How to use)",
-               command=lambda: open_help(win)).grid(row=0, column=0, columnspan=2,
-                                                     sticky="ew", padx=10, pady=(0, 6))
+    # ปุ่มวิธีใช้งาน (เด่นบนสุด — คนไม่อ่านหน้าเว็บจะได้เห็นในแอป) + ปุ่มหน้าตลาด
+    top = ttk.Frame(frm)
+    top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=(0, 6))
+    ttk.Button(top, text="📖  วิธีใช้งาน (How to use)",
+               command=lambda: open_help(win)).pack(side="left", fill="x", expand=True)
+    if on_market is not None:
+        def market() -> None:
+            win.destroy()  # หน้าตั้งค่าจับ input ไว้ (grab) — ปิดก่อน หน้าตลาดจะได้คลิกได้
+            on_market()
+
+        ttk.Button(top, text="📈  ตลาด & เทรดสมมติ", command=market
+                   ).pack(side="left", fill="x", expand=True, padx=(10, 0))
     ttk.Separator(frm, orient="horizontal").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 10))
 
     # ลีก — รายการจาก poe.ninja (ถ้าดึงได้) ไม่งั้นใช้ fallback; ยังพิมพ์ชื่อเองได้เสมอ

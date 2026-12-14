@@ -17,6 +17,7 @@ threading: Tk อยู่ main thread เท่านั้น. hotkey/worker t
 
 from __future__ import annotations
 
+import os
 import queue
 import threading
 import time
@@ -47,6 +48,13 @@ class App:
         # พิกัด calibration/capture/overlay จะไม่ตรงกัน
         set_dpi_aware()
         self.repo = PriceRepository(league=config.league)
+        # ประวัติราคาในเครื่อง (หน้าตลาด) — บันทึกทุกครั้งที่ได้ราคาชุดใหม่ (callback บน thread ของ repo)
+        from .config import data_dir
+        from .history import PriceHistory
+
+        self.history = PriceHistory(os.path.join(data_dir(), "history"))
+        self.repo.on_update(lambda snap: self.history.record(self.repo.league, snap))
+        self._market_win = None
         self.overlay = Overlay(alpha=config.window_alpha)
         self.queue: queue.Queue = queue.Queue()
         self._engine = None
@@ -338,7 +346,23 @@ class App:
 
         open_settings(self.overlay.root, self.config, self._apply_settings,
                       self._refresh_now, lambda: self.queue.put(("quit", None)),
-                      leagues=self._leagues)
+                      leagues=self._leagues, on_market=self._open_market)
+
+    def _open_market(self) -> None:
+        """หน้าต่างตลาด & เทรดสมมติ (เปิดซ้ำ = ดึงหน้าต่างเดิมขึ้นมา)."""
+        from .config import data_dir
+        from .market_window import open_market
+        from .paper import PaperBook
+
+        win = self._market_win
+        if win is not None and win.winfo_exists():
+            win.deiconify()
+            win.lift()
+            win.focus_force()
+            return
+        book = PaperBook(os.path.join(data_dir(), "paper_trades.json"))
+        self._market_win = open_market(self.overlay.root, self.repo, self.history, book,
+                                       self.config.currency)
 
     def _apply_settings(self, new: dict) -> None:
         c = self.config

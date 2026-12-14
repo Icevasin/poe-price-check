@@ -2,7 +2,7 @@
 
 ตรวจว่าโค้ด UI ที่ unittest แตะไม่ถึงยัง "รันได้จริง" บน Windows: สร้าง App (overlay Tk),
 วาดราคาจากผลสแกน, popup ราคา Ctrl+C (รวมแถวราคาราย mod), อ่าน clipboard จริง,
-เปิดหน้าตั้งค่า/วิธีใช้ แล้วปิด. ไม่ยิงเน็ต (ใช้ราคาปลอมจาก tests/test_items.py)
+เปิดหน้าตั้งค่า/วิธีใช้/ตลาด & เทรดสมมติ แล้วปิด. ไม่ยิงเน็ต (ใช้ราคาปลอมจาก tests/test_items.py)
 และไม่ลงทะเบียนปุ่มลัด (ไม่เรียก App.run).
 
 รัน:  python .github/ci_smoke.py   -> พิมพ์ "SMOKE OK" และ exit 0
@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+from dataclasses import replace
 from tkinter import TclError
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,13 +22,16 @@ sys.path.insert(0, ROOT)
 os.environ["LOCALAPPDATA"] = tempfile.mkdtemp(prefix="poe-smoke-")
 
 from poe_price.app import App  # noqa: E402
-from poe_price.config import AppConfig  # noqa: E402
+from poe_price.config import AppConfig, data_dir  # noqa: E402
 from poe_price.item_text import parse_item_text  # noqa: E402
+from poe_price.models import PriceEntry  # noqa: E402
 from poe_price.ocr.base import OcrLine, OcrResult, OcrWord  # noqa: E402
+from poe_price.paper import PaperBook  # noqa: E402
 from poe_price.quote import ModQuote, quote_item  # noqa: E402
 from poe_price.scan import scan_lines  # noqa: E402
 from poe_price.settings import open_help, open_settings  # noqa: E402
 from tests.test_item_text import MAGIC_TABLET, UNIQUE  # noqa: E402
+from poe_price.repository import keys_by_len  # noqa: E402
 from tests.test_items import _snapshot  # noqa: E402
 
 
@@ -60,8 +64,6 @@ def main() -> int:
 
     # 2) popup Ctrl+C + แถวราคาราย mod (มีทั้งรอ/ได้ราคา/หมายเหตุ)
     quote = quote_item(app.repo.snapshot, parse_item_text(MAGIC_TABLET))
-    from dataclasses import replace
-
     quote = replace(quote, mods=(ModQuote("ทั้งชิ้น", divine=0.5, listings=8),
                                  ModQuote("mod A"), ModQuote("mod B", note="ไม่มีของขาย")))
     app._quote = (quote, (300, 300))
@@ -96,12 +98,31 @@ def main() -> int:
     # 4) หน้าตั้งค่า + วิธีใช้
     saved = []
     win = open_settings(root, app.config, saved.append, on_refresh=lambda: None,
-                        on_quit=lambda: None, leagues=["Conquerors of Wraeclast", "Standard"])
+                        on_quit=lambda: None, leagues=["Conquerors of Wraeclast", "Standard"],
+                        on_market=lambda: None)
     root.update()
     win.destroy()
     help_win = open_help(root)
     root.update()
     help_win.destroy()
+
+    # 5) หน้าตลาด + เทรดสมมติ (ไฟล์ประวัติ/สมุดเทรดอยู่ใน LOCALAPPDATA ชั่วคราว)
+    snap = app.repo.snapshot
+    prices = dict(snap.prices)
+    prices["orb of chance"] = PriceEntry(0.12, 12.0, 2.4, change_pct=50.0, change_days=3,
+                                         volume_divine=700.0, name="Orb of Chance")
+    app.repo._snapshot = replace(snap, prices=prices, keys_by_length=keys_by_len(prices))
+    assert app.history.record(app.repo.league, app.repo.snapshot), "บันทึกประวัติไม่ได้"
+    book = PaperBook(os.path.join(data_dir(), "paper_trades.json"))
+    book.open(app.repo.snapshot, app.repo.league, "Orb of Chance", 50)
+    app._open_market()
+    root.update()
+    market_win = app._market_win
+    assert market_win is not None and market_win.winfo_exists(), "หน้าตลาดไม่ขึ้น"
+    app._open_market()  # เปิดซ้ำ = ใช้หน้าต่างเดิม
+    root.update()
+    assert app._market_win is market_win, "เปิดหน้าตลาดซ้อน"
+    market_win.destroy()
 
     app.overlay.destroy()
     print("SMOKE OK")

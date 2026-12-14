@@ -23,6 +23,7 @@ class PriceEntry:
     - change_pct:    ราคาเปลี่ยนไปกี่ % ในช่วง change_days วันที่มีข้อมูล (สูงสุด 7 วัน)
     - change_days:   จำนวนวันที่ change_pct ครอบคลุม (ของใหม่/ลีกเพิ่งเปิดอาจน้อยกว่า 7)
     - volume_divine: ปริมาณซื้อขาย (เฉพาะ currency/exchange) คิดเป็น divine
+    name = ชื่อแสดงผลจาก poe.ninja (key ใน snapshot เป็นชื่อที่ normalize แล้ว)
     """
 
     divine_value: float
@@ -32,6 +33,7 @@ class PriceEntry:
     change_pct: float | None = None
     change_days: int = 0
     volume_divine: float | None = None
+    name: str = ""
 
 
 @dataclass(frozen=True, slots=True)

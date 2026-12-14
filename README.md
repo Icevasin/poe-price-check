@@ -183,6 +183,32 @@ popup ข้างเมาส์ ~10 วินาที พร้อมแน�
   ชื่อแบบ magic (มีคำนำหน้า/ต่อท้าย) โชว์ราคา Magic
 - ไม่รวมของ corrupted · **ยังไม่รองรับ:** Atziri's Temple, เจมตัด (Gems), ของ rare ทั่วไป
 
+### ตลาด & เทรดสมมติ (F8 → "📈 ตลาด & เทรดสมมติ")
+
+ไว้ศึกษาตลาด currency ก่อนลงของจริง — **ไม่ซื้อขายแทน ไม่แตะเกม** แค่ดูข้อมูลกับจดราคาในเครื่อง
+
+- **สรุปตลาด:** currency เรียงตาม ขึ้นแรง / ลงแรง (7 วันจาก poe.ninja) · วอลุ่มสูงสุด ·
+  ขึ้นแรง 24 ชม. · ต่ำกว่าค่าเฉลี่ย 7 วัน — ตัดของวอลุ่มต่ำออกได้ (ค่าเริ่มต้น < 20 div/วัน: ราคา
+  เชื่อได้น้อยและขายออกยาก). ดับเบิลคลิกแถว = ไปเทรดสมมติ
+- **ประวัติราคาในเครื่อง:** บันทึกราคาทุกครั้งที่ดึงได้ชุดใหม่ เก็บ 30 วัน ที่
+  `%LOCALAPPDATA%\PoePriceHelper\history\` (ไม่ส่งไปไหน) — ใช้คิด 24 ชม. / เทียบค่าเฉลี่ย
+  ซึ่งต้อง **เปิดโปรแกรมทิ้งไว้** สักพักถึงจะมีข้อมูล
+- **เทรดสมมติ:** เลือก currency + จำนวน → "ซื้อสมมติ" ที่ราคาตอนนั้น แล้วดูกำไร/ขาดทุน
+  **เทียบถือ divine** (บวก = ดีกว่าถือ divine เฉย ๆ) และ **เทียบถือ exalted**; "ขายสมมติ" = ล็อกผล
+  (เก็บที่ `%LOCALAPPDATA%\PoePriceHelper\paper_trades.json`)
+- ข้อควรรู้: % ทุกตัววัดเป็น divine · เป็นข้อมูลในอดีต **ไม่ใช่คำทำนาย** (ช่วงเปิดลีกของคราฟต์มัก
+  พุ่งแล้วร่วง) · ใช้ราคากลาง poe.ninja **ยังไม่หักส่วนต่างซื้อ-ขาย** ใน Currency Exchange ของเกม
+
+ใช้ใน terminal ก็ได้:
+
+```bash
+py -m poe_price.market                              # สรุปตลาด
+py -m poe_price.market --mode volume --min-volume 100 --unit exalted
+py -m poe_price.market buy "Orb of Chance" 50       # ซื้อสมมติ
+py -m poe_price.market trades                       # ดูกำไร/ขาดทุน
+py -m poe_price.market sell 1                       # ขายสมมติรายการ #1
+```
+
 ---
 
 # สำหรับนักพัฒนา
@@ -196,6 +222,10 @@ poe_price/
   client.py      ยิง poe.ninja PoE2 exchange API + parse JSON
   matcher.py     fuzzy matching: gem -> exact -> prefix -> fuzzy (Levenshtein)
   repository.py  cache + auto-refresh ตามรอบ cache ของ poe.ninja (ETag/304) + ค้นราคา (get / match)
+  history.py     ประวัติราคาในเครื่อง (jsonl ต่อลีก, 30 วัน)
+  market.py      สรุปตลาด (ขึ้น/ลง/วอลุ่ม/เทียบเฉลี่ย) + CLI เทรดสมมติ
+  paper.py       เทรดสมมติ (จดราคาซื้อ/ขาย คิดกำไรเทียบถือ divine/exalted)
+  market_window.py  หน้าต่าง "ตลาด & เทรดสมมติ" (ttk)
   capture.py     จับภาพหน้าจอด้วย ctypes ล้วน
   ocr/           อ่านข้อความจากภาพ (pluggable engine: base.py + windows_ocr.py)
   scan.py        รวม capture + OCR + match

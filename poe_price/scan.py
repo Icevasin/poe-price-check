@@ -9,6 +9,8 @@ CLI:  python -m poe_price.scan [league] [--region L T W H]
 
 from __future__ import annotations
 
+import math
+
 import argparse
 import re
 import sys
@@ -89,6 +91,9 @@ def format_number(value: float, sig: int = 4) -> str:
     """ตัวเลขสั้น ๆ: ทศนิยมตาม sig แต่ค่าหลักพันขึ้นไปโชว์เป็นจำนวนเต็ม (ไม่ใช่ 1.949e+04)."""
     if abs(value) >= 10 ** sig:
         return f"{value:.0f}"
+    if 0 < abs(value) < 1e-3:  # ของถูกมาก (เช่น 0.0000867 div) — ไม่เอา 8.67e-05
+        digits = sig - 1 - math.floor(math.log10(abs(value)))
+        return f"{value:.{digits}f}"
     return f"{value:.{sig}g}"
 
 
